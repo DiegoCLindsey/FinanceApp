@@ -38,7 +38,13 @@ body {
 
 /* ---- Aurora de fondo ----
    Dos manchas de color muy difuminadas y fijas. Es lo que hace que las
-   superficies translúcidas se lean como cristal y no como gris plano. */
+   superficies translúcidas se lean como cristal y no como gris plano.
+
+   Sin `filter: blur()`: el difuminado lo da el propio degradado, con varios
+   escalones hacia transparente. Un blur de 90 px sobre dos círculos del
+   tamaño de la pantalla que además se mueven obligaba a recalcularlo en cada
+   fotograma: medido con la CPU frenada ×4, la app iba a unos 11 fotogramas
+   por segundo en reposo; sin el filtro, a 60. */
 .aurora {
   position: fixed;
   inset: 0;
@@ -53,21 +59,44 @@ body {
   width: 70vmax;
   height: 70vmax;
   border-radius: 50%;
-  filter: blur(90px);
   opacity: var(--aurora-opacidad, 0.28);
+  will-change: transform;
 }
 .aurora::before {
-  background: radial-gradient(circle at 30% 30%, var(--accent), transparent 62%);
+  background: radial-gradient(
+    circle at 30% 30%,
+    var(--accent) 0%,
+    rgba(var(--accent-rgb), 0.62) 18%,
+    rgba(var(--accent-rgb), 0.3) 36%,
+    rgba(var(--accent-rgb), 0.1) 54%,
+    transparent 70%
+  );
   top: -28vmax;
   left: -18vmax;
   animation: drift 26s ease-in-out infinite alternate;
 }
 .aurora::after {
-  background: radial-gradient(circle at 70% 70%, var(--accent2), transparent 62%);
+  background: radial-gradient(
+    circle at 70% 70%,
+    var(--accent2) 0%,
+    color-mix(in srgb, var(--accent2) 62%, transparent) 18%,
+    color-mix(in srgb, var(--accent2) 30%, transparent) 36%,
+    color-mix(in srgb, var(--accent2) 10%, transparent) 54%,
+    transparent 70%
+  );
   bottom: -32vmax;
   right: -22vmax;
   animation: drift 32s ease-in-out infinite alternate-reverse;
 }
+/* Con una ventana, el tour o el menú abiertos, la aurora se queda quieta: su
+   velo difuminado (backdrop-filter) se recalcula cada vez que cambia lo de
+   debajo, y con la aurora moviéndose eso era en cada fotograma (de ~55 a ~20
+   fotogramas por segundo con la CPU frenada ×4). Tapada por el velo, ni se nota. */
+body:has(.modal-overlay:not(.hidden), .tour-capa, .wizard-overlay, .sidebar-overlay:not(.hidden)) .aurora::before,
+body:has(.modal-overlay:not(.hidden), .tour-capa, .wizard-overlay, .sidebar-overlay:not(.hidden)) .aurora::after {
+  animation-play-state: paused;
+}
+
 @keyframes drift {
   from {
     transform: translate3d(0, 0, 0) scale(1);

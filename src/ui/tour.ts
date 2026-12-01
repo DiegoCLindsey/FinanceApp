@@ -152,14 +152,17 @@ export function instalarTours(deps: DepsTour): {
 
     if (!el) {
       // Paso sin elemento: todo oscurecido y la tarjeta en el centro.
-      foco.style.cssText = `top:${vh / 2}px;left:${vw / 2}px;width:0;height:0`;
+      foco.style.cssText = `transform:translate(${vw / 2}px,${vh / 2}px);width:0;height:0`;
       tarjeta.style.top = `${Math.max(12, (vh - tarjeta.offsetHeight) / 2)}px`;
       tarjeta.style.left = `${Math.max(12, (vw - tarjeta.offsetWidth) / 2)}px`;
       return;
     }
 
     const r = el.getBoundingClientRect();
-    foco.style.cssText = `top:${r.top - MARGEN}px;left:${r.left - MARGEN}px;width:${r.width + MARGEN * 2}px;height:${r.height + MARGEN * 2}px`;
+    // Se mueve con transform (lo hace la GPU) y no con top/left: el foco lleva
+    // una sombra del tamaño de la pantalla, y moverla por top/left la repintaba
+    // entera en cada fotograma de la transición.
+    foco.style.cssText = `transform:translate(${r.left - MARGEN}px,${r.top - MARGEN}px);width:${r.width + MARGEN * 2}px;height:${r.height + MARGEN * 2}px`;
 
     // La tarjeta debajo del elemento si cabe; si no, encima; si tampoco, abajo
     // del todo. En horizontal, alineada con él sin salirse de la pantalla.
