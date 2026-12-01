@@ -219,3 +219,19 @@ details[open] .form-advanced-summary::before { transform: rotate(90deg); }
   .period-bar .form-input, .period-bar .btn-secondary { min-height: 38px; }
   .period-bar #btn-buscador { min-height: 40px; margin-left: 0 !important; }
 }
+
+/* ── Tour guiado (ui/tour.ts) ─────────────────────────────────────────────── */
+.tour-boton { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 10px; vertical-align: middle; border-radius: 50%; border: 1px solid var(--hairline, rgba(255,255,255,0.14)); background: var(--surface, rgba(255,255,255,0.05)); color: var(--text2); font-family: var(--font-sans); font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; transition: color 0.18s, border-color 0.18s; }
+.tour-boton:hover, .tour-boton:focus-visible { color: var(--accent); border-color: var(--accent); }
+.tour-capa { position: fixed; inset: 0; z-index: 1000; }
+/* El hueco iluminado: una sombra enorme oscurece todo lo demás. */
+.tour-foco { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(3,7,14,0.72); outline: 2px solid var(--accent); transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease; pointer-events: none; }
+.tour-tarjeta { position: fixed; width: min(340px, calc(100vw - 24px)); background: var(--ink-800, #111a28); border: 1px solid var(--hairline, rgba(255,255,255,0.14)); border-radius: var(--radius, 12px); padding: 14px 16px 12px; box-shadow: 0 18px 40px -12px rgba(0,0,0,0.7); color: var(--text); transition: top 0.25s ease, left 0.25s ease; }
+.tour-cerrar { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: none; background: transparent; color: var(--text3); font-size: 14px; cursor: pointer; border-radius: 6px; }
+.tour-cerrar:hover { color: var(--text); background: var(--surface, rgba(255,255,255,0.05)); }
+.tour-paso { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
+.tour-titulo { font-size: 15px; font-weight: 700; margin-bottom: 6px; padding-right: 22px; }
+.tour-texto { font-size: 13px; line-height: 1.55; color: var(--text2); }
+.tour-botones { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.tour-botones button:disabled { opacity: 0.4; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .tour-foco, .tour-tarjeta { transition: none; } }
