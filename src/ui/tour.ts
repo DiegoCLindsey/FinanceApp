@@ -22,16 +22,38 @@ export interface PasoTour {
   enMenu?: boolean;
 }
 
+/**
+ * Ayuda de una ventana de formulario. Se reconoce por un elemento que solo
+ * tiene ella (`si`, buscado dentro de la propia ventana), no por el título:
+ * «Editar» lo usan varias ventanas distintas.
+ */
+export interface AyudaFormulario {
+  si: string;
+  pasos: PasoTour[];
+}
+
 export interface DepsTour {
   /** Pasos del tour de cada ruta (`data-view` / `#view-<ruta>`). */
   tours: Record<string, PasoTour[]>;
+  /** Ayudas de las ventanas de formulario; la primera que case, gana. */
+  formularios?: AyudaFormulario[];
+  /**
+   * Para una ventana con campos que no tiene ayuda propia: cómo se usa un
+   * formulario en general. Sin esto, esas ventanas no llevan «?».
+   */
+  formularioGenerico?: PasoTour[];
   doc?: Document;
 }
 
 const ID_CAPA = 'tour-capa';
 const MARGEN = 6;
 
-export function instalarTours(deps: DepsTour): { abrir: (ruta: string) => void; cerrar: () => void; detener: () => void } {
+export function instalarTours(deps: DepsTour): {
+  abrir: (ruta: string) => void;
+  abrirPasos: (pasos: PasoTour[], raiz?: ParentNode) => void;
+  cerrar: () => void;
+  detener: () => void;
+} {
   const doc = deps.doc ?? document;
   const win = doc.defaultView ?? window;
 
@@ -41,12 +63,16 @@ export function instalarTours(deps: DepsTour): { abrir: (ruta: string) => void; 
   let foco: HTMLElement | null = null;
   let tarjeta: HTMLElement | null = null;
   let menuAbiertoPorTour = false;
+  // Dónde se buscan los elementos de los pasos: el documento para el tour de
+  // una vista; la propia ventana para el de un formulario, para no dar con un
+  // campo de otra ventana que siga en el DOM, oculta.
+  let raiz: ParentNode = doc;
 
   const esMovil = () => !!win.matchMedia?.('(max-width: 768px)').matches;
 
   function elementoDe(paso: PasoTour): HTMLElement | null {
     if (!paso.sel) return null;
-    const el = doc.querySelector<HTMLElement>(paso.sel);
+    const el = raiz.querySelector<HTMLElement>(paso.sel);
     if (!el) return null;
     return (paso.contenedor ? el.closest<HTMLElement>(paso.contenedor) : null) ?? el;
   }
@@ -54,6 +80,10 @@ export function instalarTours(deps: DepsTour): { abrir: (ruta: string) => void; 
   /** Un elemento oculto (display:none, `hidden`, una pestaña sin pintar) no se señala. */
   function visible(el: HTMLElement): boolean {
     if (el.closest('[hidden], .hidden')) return false;
+    // Dentro de un desplegable cerrado («Opciones» de los formularios) no se
+    // ve nada salvo su propio rótulo.
+    const plegado = el.closest('details');
+    if (plegado && !(plegado as HTMLDetailsElement).open && !el.closest('summary')) return false;
     for (let e: HTMLElement | null = el; e; e = e.parentElement) {
       if (win.getComputedStyle(e).display === 'none') return false;
     }
@@ -175,22 +205,33 @@ export function instalarTours(deps: DepsTour): { abrir: (ruta: string) => void; 
 
   const alTeclear = (e: KeyboardEvent) => {
     if (!capa) return;
-    if (e.key === 'Escape') cerrar();
-    else if (e.key === 'ArrowRight') ir(1);
+    if (e.key === 'Escape') {
+      // Escape cierra el tour y nada más: la ventana de debajo sigue abierta.
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      cerrar();
+    } else if (e.key === 'ArrowRight') ir(1);
     else if (e.key === 'ArrowLeft') ir(-1);
   };
   const alMover = () => colocar();
 
   function abrir(ruta: string): void {
-    const todos = deps.tours[ruta] ?? [];
+    abrirPasos(deps.tours[ruta] ?? [], doc);
+  }
+
+  function abrirPasos(todos: PasoTour[], dondeBuscar: ParentNode = doc): void {
+    cerrar();
+    raiz = dondeBuscar;
     // Se decide al empezar qué pasos hay: lo que no está en pantalla ahora
-    // (una funcionalidad apagada, una lista vacía) no forma parte del tour.
+    // (una funcionalidad apagada, una lista vacía, un campo que solo sale
+    // para otro tipo) no forma parte del tour.
     pasos = todos.filter(disponible);
     if (pasos.length === 0) return;
     indice = 0;
-    cerrar();
     pintar();
-    doc.addEventListener('keydown', alTeclear);
+    // En captura y en la ventana: así el Escape llega aquí antes que a
+    // cualquier otro que cierre la ventana de debajo.
+    win.addEventListener('keydown', alTeclear, true);
     win.addEventListener('resize', alMover);
     // En captura: el que se desplaza es el contenedor de la vista, no la ventana.
     doc.addEventListener('scroll', alMover, true);
@@ -200,28 +241,53 @@ export function instalarTours(deps: DepsTour): { abrir: (ruta: string) => void; 
     cerrarMenu();
     capa?.remove();
     capa = foco = tarjeta = null;
-    doc.removeEventListener('keydown', alTeclear);
+    win.removeEventListener('keydown', alTeclear, true);
     win.removeEventListener('resize', alMover);
     doc.removeEventListener('scroll', alMover, true);
   }
 
-  // ── Botón «?» junto al título de cada vista ──────────────────────────────
+  // ── Botón «?» junto al título de cada vista y de cada formulario ──────────
+  function boton(titulo: string, aria: string, alPulsar: () => void): HTMLButtonElement {
+    const btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tour-boton';
+    btn.title = titulo;
+    btn.setAttribute('aria-label', aria);
+    btn.textContent = '?';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      alPulsar();
+    });
+    return btn;
+  }
+
+  /** La ayuda que le toca a una ventana, o nada si no es un formulario. */
+  function ayudaDeVentana(caja: ParentNode): PasoTour[] | null {
+    const propia = (deps.formularios ?? []).find((f) => caja.querySelector(f.si));
+    if (propia) return propia.pasos;
+    const tieneCampos = !!caja.querySelector('input:not([type="hidden"]):not([type="file"]), select, textarea');
+    return tieneCampos && deps.formularioGenerico ? deps.formularioGenerico : null;
+  }
+
   function ponerBotones(): void {
     for (const ruta of Object.keys(deps.tours)) {
       const vista = doc.getElementById(`view-${ruta}`);
       const titulo = vista?.querySelector<HTMLElement>('.page-title');
       if (!titulo || titulo.querySelector('[data-tour-abrir]')) continue;
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.className = 'tour-boton';
+      const btn = boton('Tour guiado: qué es cada cosa de esta pantalla', 'Abrir el tour guiado de esta pantalla', () => abrir(ruta));
       btn.dataset.tourAbrir = ruta;
-      btn.title = 'Tour guiado: qué es cada cosa de esta pantalla';
-      btn.setAttribute('aria-label', 'Abrir el tour guiado de esta pantalla');
-      btn.textContent = '?';
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        abrir(ruta);
-      });
+      titulo.appendChild(btn);
+    }
+
+    for (const titulo of doc.querySelectorAll<HTMLElement>('.modal-title')) {
+      if (titulo.querySelector('[data-ayuda-form]')) continue;
+      const caja = titulo.closest<HTMLElement>('.modal-box') ?? titulo.parentElement;
+      if (!caja) continue;
+      const pasos = ayudaDeVentana(caja);
+      if (!pasos) continue;
+      const btn = boton('Ayuda: qué es cada campo de esta ventana', 'Abrir la ayuda de esta ventana', () => abrirPasos(pasos, caja));
+      btn.dataset.ayudaForm = '';
       titulo.appendChild(btn);
     }
   }
@@ -233,6 +299,7 @@ export function instalarTours(deps: DepsTour): { abrir: (ruta: string) => void; 
 
   return {
     abrir,
+    abrirPasos,
     cerrar,
     detener: () => {
       observador?.disconnect();

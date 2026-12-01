@@ -111,7 +111,9 @@ globalThis.UI = UI;
     .filter(el => !el.disabled && el.offsetParent !== null);
   const alAbrir = () => {
     anterior = document.activeElement;
-    const titulo = caja.querySelector('.modal-title')?.textContent?.trim();
+    // Sin el «?» de la ayuda (ui/tour.ts), que vive dentro del título.
+    const nodoTitulo = caja.querySelector('.modal-title');
+    const titulo = nodoTitulo ? [...nodoTitulo.childNodes].filter(n => !(n.nodeType === 1 && n.classList.contains('tour-boton'))).map(n => n.textContent).join('').trim() : '';
     caja.setAttribute('aria-label', titulo || 'Ventana');
     // Con dedo no se enfoca un campo de texto: abriría el teclado y taparía
     // media ventana antes de haberla visto. Se enfoca la propia ventana.

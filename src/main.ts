@@ -58,6 +58,7 @@ import { instalarDeshacer } from './ui/deshacer';
 import { instalarBuscador } from './ui/buscador';
 import { instalarTours } from './ui/tour';
 import { TOURS } from './app/tours';
+import { AYUDAS_FORMULARIO, AYUDA_FORMULARIO_GENERICA } from './app/ayuda-formularios';
 import { instalarCamposFecha } from './ui/campos-fecha';
 import { instalarAvisoGuardado, type Guardado } from './ui/guardado';
 import { instalarConsultaFlags } from './flags/guard';
@@ -136,7 +137,10 @@ export interface FinanceAppNamespace {
     instalarDeshacer: () => () => void;
     /** Monta la búsqueda global (Ctrl+K y lupa). Devuelve el `detener`. */
     instalarBuscador: () => () => void;
-    /** Pone el «?» del tour guiado junto al título de cada vista. Devuelve el `detener`. */
+    /**
+     * Pone el «?» del tour guiado junto al título de cada vista y de cada
+     * ventana de formulario. Devuelve el `detener`.
+     */
     instalarTours: () => () => void;
     /**
      * Monta el aviso de «cambios sin guardar». Lo consume `data-io` para que el
@@ -569,7 +573,8 @@ function bootstrap(): FinanceAppNamespace {
       // Lo rellena `arrancarAvisoGuardado()` al montar el shell; hasta entonces
       // es null y quien lo consulte debe comprobarlo.
       avisoGuardado: null as Guardado | null,
-      instalarTours: () => instalarTours({ tours: TOURS }).detener,
+      instalarTours: () =>
+        instalarTours({ tours: TOURS, formularios: AYUDAS_FORMULARIO, formularioGenerico: AYUDA_FORMULARIO_GENERICA }).detener,
       instalarBuscador: () =>
         instalarBuscador({
           // Lecturas directas y no `snapshot()`: esto se llama en CADA tecla y

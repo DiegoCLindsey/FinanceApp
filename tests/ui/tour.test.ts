@@ -123,3 +123,99 @@ describe('contenido de los tours', () => {
     }
   });
 });
+
+describe('ayuda de las ventanas de formulario', () => {
+  const formularios = [
+    {
+      si: '#ef-concepto',
+      pasos: [
+        { sel: '.modal-title', titulo: 'Gasto', texto: 'Qué es' },
+        { sel: '#ef-concepto', contenedor: '.form-group', titulo: 'Concepto', texto: 'Un nombre' },
+        { sel: '#ef-fecha-fin', contenedor: '.form-group', titulo: 'Fin', texto: 'Dentro de Opciones' },
+        { sel: '.form-advanced-summary', titulo: 'Opciones', texto: 'Lo avanzado' },
+      ],
+    },
+  ];
+  const generico = [{ sel: '.modal-title', titulo: 'Genérica', texto: 'Cómo se usa' }];
+  let ayudas: ReturnType<typeof instalarTours>;
+
+  const abrirVentana = (html: string) => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<div class="modal-overlay" id="modal-overlay"><div class="modal-box" id="modal-box"><div id="modal-content">${html}</div></div></div>`,
+    );
+  };
+
+  beforeEach(() => {
+    tour.detener();
+    document.body.innerHTML = '';
+    ayudas = instalarTours({ tours: {}, formularios, formularioGenerico: generico });
+  });
+  afterEach(() => ayudas.detener());
+
+  it('la ventana con ayuda propia lleva su «?» y recorre sus campos, saltándose lo plegado', async () => {
+    abrirVentana(`<div class="modal-title">Editar</div>
+      <div class="form-group"><label>Concepto</label><input id="ef-concepto"/></div>
+      <details class="form-advanced"><summary class="form-advanced-summary">Opciones</summary>
+        <div class="form-group"><label>Fin</label><input id="ef-fecha-fin"/></div></details>`);
+    await new Promise((r) => setTimeout(r, 0));
+    const btn = document.querySelector('.modal-title [data-ayuda-form]') as HTMLElement;
+    expect(btn).not.toBeNull();
+    btn.click();
+    expect(titulo()).toBe('Gasto');
+    expect(paso()).toBe('1 de 3'); // «Fin» está dentro de Opciones, plegado
+    click('[data-tour-siguiente]');
+    expect(titulo()).toBe('Concepto');
+    click('[data-tour-siguiente]');
+    expect(titulo()).toBe('Opciones');
+  });
+
+  it('con «Opciones» desplegado, también explica lo de dentro', async () => {
+    abrirVentana(`<div class="modal-title">Editar</div>
+      <div class="form-group"><input id="ef-concepto"/></div>
+      <details class="form-advanced" open><summary class="form-advanced-summary">Opciones</summary>
+        <div class="form-group"><input id="ef-fecha-fin"/></div></details>`);
+    await new Promise((r) => setTimeout(r, 0));
+    (document.querySelector('[data-ayuda-form]') as HTMLElement).click();
+    expect(paso()).toBe('1 de 4');
+  });
+
+  it('una ventana con campos pero sin ayuda propia lleva la genérica', async () => {
+    abrirVentana('<div class="modal-title">Otra cosa</div><input id="x"/>');
+    await new Promise((r) => setTimeout(r, 0));
+    (document.querySelector('[data-ayuda-form]') as HTMLElement).click();
+    expect(titulo()).toBe('Genérica');
+  });
+
+  it('una ventana sin campos (solo información) no lleva «?»', async () => {
+    abrirVentana('<div class="modal-title">Otros meses</div><p>Una tabla</p>');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.querySelector('[data-ayuda-form]')).toBeNull();
+  });
+
+  it('Escape cierra la ayuda y deja la ventana abierta', async () => {
+    abrirVentana('<div class="modal-title">Editar</div><div class="form-group"><input id="ef-concepto"/></div>');
+    let otrosEscapes = 0;
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') otrosEscapes++;
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    (document.querySelector('[data-ayuda-form]') as HTMLElement).click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.getElementById('tour-capa')).toBeNull();
+    expect(document.getElementById('modal-overlay')).not.toBeNull();
+    expect(otrosEscapes).toBe(0);
+  });
+});
+
+describe('contenido de las ayudas de formulario', () => {
+  it('cada ayuda empieza por el título de la ventana y sus selectores son válidos', async () => {
+    const { AYUDAS_FORMULARIO, AYUDA_FORMULARIO_GENERICA } = await import('@/app/ayuda-formularios');
+    expect(AYUDAS_FORMULARIO.length).toBeGreaterThan(10);
+    for (const f of [...AYUDAS_FORMULARIO, { si: 'body', pasos: AYUDA_FORMULARIO_GENERICA }]) {
+      expect(() => document.querySelector(f.si)).not.toThrow();
+      expect(f.pasos[0].sel).toBe('.modal-title');
+      for (const p of f.pasos) if (p.sel) expect(() => document.querySelector(p.sel as string)).not.toThrow();
+    }
+  });
+});
