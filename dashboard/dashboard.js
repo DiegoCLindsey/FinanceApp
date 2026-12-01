@@ -1,6 +1,9 @@
 // Depends on: State, FinanceMath, UI
 const DashboardModule = (() => {
   let charts={}, activeTags=new Set(), filtroAccounts=[], chartMode='summed', tagGroupsMode='desglosado', ventanaVelas='mes';
+  // Eje Y de «Evolución del saldo» en escala logarítmica. Como chartMode, es
+  // un toggle visual que sobrevive a los repintados pero no se guarda.
+  let escalaLog=false;
   // «Este mes» / «Periodo seleccionado»: un único selector para las dos
   // secciones que lo usan (Resumen y Préstamos) — mismo patrón que
   // `ventanaVelas` (mensual/anual) para las velas: un modo, no dos vistas
@@ -1123,6 +1126,9 @@ const DashboardModule = (() => {
               <button class="period-btn ${chartMode==='stacked'?'active':''}" data-toggle="chartMode" data-valor="stacked" onclick="DashboardModule.setChartMode('stacked')" title="Apilado — más área debajo">▲ Apilado</button>
               <button class="period-btn ${chartMode==='stacked-rev'?'active':''}" data-toggle="chartMode" data-valor="stacked-rev" onclick="DashboardModule.setChartMode('stacked-rev')" title="Apilado — menos área debajo">▽ Apilado</button>
             </div>
+            <div class="period-selector">
+              <button class="period-btn ${escalaLog?'active':''}" data-escala-log aria-pressed="${escalaLog}" onclick="DashboardModule.toggleEscalaLog()" title="Escala logarítmica en el eje Y: cada marca multiplica en vez de sumar, así se aprecian a la vez cuentas pequeñas y grandes. Los saldos de 0 € o negativos no se pueden dibujar en esta escala.">㏒ Log</button>
+            </div>
             ${alertas.length>0?`<button class="btn-secondary btn-sm" data-feature="puntos-criticos" style="font-size:11px;color:${config.showCriticos!==false?'var(--yellow)':'var(--text3)'}" onclick="DashboardModule.toggleCriticos()">
               ⚠️ ${alertas.length} punto${alertas.length>1?'s':''} crítico${alertas.length>1?'s':''} ${config.showCriticos!==false?'(visible)':'(oculto)'}
             </button>`:''}
@@ -1130,6 +1136,7 @@ const DashboardModule = (() => {
         </div>
         <div class="chart-wrap-lg"><canvas id="chart-saldo"></canvas></div>
         <div id="banda-confianza">${_bandaConfianzaHtml(chartMode)}</div>
+        <div id="nota-escala-log" class="text-sm mt-4" style="color:var(--text3)"></div>
       </div>
 
       <!-- Velas del saldo (mensual / anual) -->
@@ -1502,10 +1509,51 @@ const DashboardModule = (() => {
     if (chartMode === 'stacked') selectedAccs.sort((a, b) => _auc(b) - _auc(a));       // largest at bottom
     if (chartMode === 'stacked-rev') selectedAccs.sort((a, b) => _auc(a) - _auc(b));   // smallest at bottom
 
+    const isStacked = chartMode === 'stacked' || chartMode === 'stacked-rev';
+
     // Historial scatter — LOCF por cuenta: para cada fecha en cualquier cuenta,
     // suma el saldo más reciente de CADA cuenta hasta esa fecha.
-    let histDataset = null;
-    if (config.showHistorico) {
+    //
+    // En «∑ Total» es UNA serie sumada; en «∥ Líneas» y en los apilados, una
+    // por cuenta y del mismo color que su línea o su banda: un total real al
+    // lado de líneas por cuenta no se puede comparar con ninguna de ellas.
+    const histDatasets = [];
+    if (config.showHistorico && chartMode !== 'summed') {
+      const enVentana = (f) => f >= config.dashboardStart && f <= config.dashboardEnd;
+      selectedAccs.forEach((acc, idx) => {
+        const fechas = new Set();
+        if (acc.fechaInicialSaldo) fechas.add(acc.fechaInicialSaldo);
+        for (const h of (acc.historicoSaldos || [])) fechas.add(h.fecha);
+        const pts = [...fechas].filter(enVentana).sort().map(fecha => {
+          const propio = FinanceMath.saldoEnFecha(acc, fecha);
+          // Apilado: el punto se pinta sobre el borde de SU banda (suma de las
+          // cuentas de debajo más la suya, como las bandas estimadas); el
+          // tooltip enseña el saldo propio, que va en `propio`.
+          const y = isStacked
+            ? selectedAccs.slice(0, idx + 1).reduce((s, a) => s + FinanceMath.saldoEnFecha(a, fecha), 0)
+            : propio;
+          return { x: new Date(fecha+'T00:00:00').getTime(), y, propio };
+        });
+        if (pts.length === 0) return;
+        const hex = ACC_COLORS[idx % ACC_COLORS.length];
+        histDatasets.push({
+          label: `Real · ${acc.nombre}`,
+          data: pts,
+          type: 'scatter',
+          backgroundColor: hex,
+          borderColor: hex,
+          pointStyle: 'rectRot',
+          pointRadius: 4,
+          pointHoverRadius: 6,
+          showLine: pts.length > 1,
+          borderWidth: 1.2,
+          borderDash: [4,3],
+          tension: 0,
+          order: 0
+        });
+      });
+    }
+    if (config.showHistorico && chartMode === 'summed') {
       // Mismo predicado que el extracto (activa + filtrada). Sin el `activo` se
       // colaban cuentas cerradas en la serie real y no cuadraba con la estimada.
       const visibles = accounts.filter(a =>
@@ -1539,7 +1587,7 @@ const DashboardModule = (() => {
         const label = filtroAccounts.length === 0
           ? 'Histórico (todas las cuentas)'
           : 'Histórico (' + visibles.map(a=>a.nombre).join(', ') + ')';
-        histDataset = {
+        histDatasets.push({
           label,
           data: pts,
           type: 'scatter',
@@ -1552,7 +1600,7 @@ const DashboardModule = (() => {
           borderDash: [4,3],
           tension: 0.2,
           order: 0
-        };
+        });
       }
     }
 
@@ -1570,18 +1618,30 @@ const DashboardModule = (() => {
     });
 
     // Critical point vertical lines (saldo negativo + márgenes)
+    // Extremos verticales de las rayas de puntos críticos y de hitos. En escala
+    // logarítmica no hay 0 ni negativos: la raya va entre el menor y el mayor
+    // saldo POSITIVO, con un margen multiplicativo en vez de sumado.
+    const _extremosRaya = (fraccion) => {
+      const yVals = saldoXY.map(p => p.y);
+      if (escalaLog) {
+        const pos = yVals.filter(v => v > 0);
+        if (pos.length === 0) return null;
+        return [Math.min(...pos) / (1 + fraccion * 4), Math.max(...pos) * (1 + fraccion * 4)];
+      }
+      const yMin = Math.min(...yVals), yMax = Math.max(...yVals);
+      const span = Math.max(Math.abs(yMax - yMin) * fraccion, fraccion > 0.05 ? 1 : 0);
+      return [yMin - span, yMax + span];
+    };
     const alertasChart = FinanceMath.detectarPuntosCriticos(extracto, 0);
     const alertasMargenes = FinanceMath.detectarCrucesMargenes(margenesSeguridad, extracto, saldosPorCuenta, expenses, config, loans);
     const todasAlertas = [...alertasChart, ...alertasMargenes];
-    const criticoDatasets = (config.showCriticos !== false) ? todasAlertas.map(alerta => {
+    const rangoCritico = _extremosRaya(0.05);
+    const criticoDatasets = (config.showCriticos !== false && rangoCritico) ? todasAlertas.map(alerta => {
       const ts = new Date(alerta.fecha+'T00:00:00').getTime();
-      const yVals = saldoXY.map(p=>p.y);
-      const yMin = Math.min(...yVals), yMax = Math.max(...yVals);
-      const span = Math.abs(yMax - yMin) * 0.05;
       const color = alerta.tipo==='saldo_negativo' ? 'rgba(255,77,109,0.6)' :
                     alerta.tipo==='bajo_colchon'    ? 'rgba(255,209,102,0.5)' :
                     alerta.tipo==='bajo_margen'     ? 'rgba(251,146,60,0.6)' : 'rgba(46,230,168,0.4)';
-      return { label:alerta.mensaje, data:[{x:ts,y:yMin-span},{x:ts,y:yMax+span}],
+      return { label:alerta.mensaje, data:[{x:ts,y:rangoCritico[0]},{x:ts,y:rangoCritico[1]}],
         borderColor:color, backgroundColor:color, borderWidth:1.5, borderDash:[4,4],
         pointRadius:[6,0], pointStyle:['crossRot',false], showLine:true, tension:0, fill:false, order:3 };
     }) : [];
@@ -1625,7 +1685,6 @@ const DashboardModule = (() => {
       };
     });
 
-    const isStacked = chartMode === 'stacked' || chartMode === 'stacked-rev';
     const datasets = [
       ...(isStacked
         ? stackedDatasets
@@ -1635,7 +1694,7 @@ const DashboardModule = (() => {
                fill:true, tension:0, stepped:'after', pointRadius:0, borderWidth:2, pointHitRadius:20, order:5 }]
       ),
     ];
-    if (histDataset) datasets.push(histDataset);
+    datasets.push(...histDatasets);
 
     // Banda de confianza: cuánto puede desviarse la proyección, medido contra el
     // saldo real (src/engine/precision-saldo.ts; la forma de la banda, en
@@ -1774,10 +1833,8 @@ const DashboardModule = (() => {
     datasets.push(...criticoDatasets);
 
     // Hitos de préstamos: línea vertical en la fecha de última cuota/amortización total
-    if (saldoXY.length > 0) {
-      const yValsAll = saldoXY.map(p=>p.y);
-      const yMinAll  = Math.min(...yValsAll), yMaxAll = Math.max(...yValsAll);
-      const spanAll  = Math.max(Math.abs(yMaxAll - yMinAll) * 0.08, 1);
+    const rangoHito = saldoXY.length > 0 ? _extremosRaya(0.08) : null;
+    if (rangoHito) {
       const loansActivosChart = loans.filter(l => l.activo && !l.simulacion && l.mostrarFechaFinEnDashboard !== false);
       for (const l of loansActivosChart) {
         const { fechaFin } = FinanceMath.resumenPrestamo(l);
@@ -1785,7 +1842,7 @@ const DashboardModule = (() => {
         const ts = new Date(fechaFin+'T00:00:00').getTime();
         datasets.push({
           label: `🏁 ${l.nombre}`,
-          data: [{ x: ts, y: yMinAll - spanAll }, { x: ts, y: yMaxAll + spanAll }],
+          data: [{ x: ts, y: rangoHito[0] }, { x: ts, y: rangoHito[1] }],
           borderColor: 'rgba(46,230,168,0.85)',
           backgroundColor: ['transparent', 'rgba(46,230,168,0.9)'],
           borderWidth: 1.5,
@@ -1801,6 +1858,32 @@ const DashboardModule = (() => {
       }
     }
 
+    // La escala logarítmica no puede dibujar 0 € ni saldos negativos (Chart.js
+    // los deja como huecos). Se avisa debajo para que no parezca que faltan datos.
+    const nota = document.getElementById('nota-escala-log');
+    if (nota) {
+      const principales = datasets.filter(d => d.order >= 5 && d.order < 9 || d.type === 'scatter');
+      const hayNoPositivos = escalaLog && principales.some(d => d.data.some(p => p && typeof p.y === 'number' && p.y <= 0));
+      nota.textContent = hayNoPositivos
+        ? 'Escala logarítmica: los tramos con saldo de 0 € o negativo no se pueden dibujar y aparecen como huecos.'
+        : '';
+    }
+
+    // Marcas del eje logarítmico: solo 1, 2 y 5 de cada potencia de diez. Con
+    // todas (1, 2, 3 … 9) los importes se pisan unos a otros. Si el rango es
+    // tan estrecho que de esas quedan menos de tres, se rotulan todas.
+    const _es125 = v => {
+      if (!(v > 0)) return false;
+      const mantisa = v / Math.pow(10, Math.floor(Math.log10(v)));
+      return [1, 2, 5].some(k => Math.abs(mantisa - k) < 1e-6);
+    };
+    const _tickY = (v, _i, ticks) => {
+      if (!escalaLog) return FinanceMath.eur(v);
+      if (v <= 0) return '';
+      const pocas = ticks.filter(t => _es125(t.value)).length < 3;
+      return pocas || _es125(v) ? FinanceMath.eur(v) : '';
+    };
+
     charts.saldo = new Chart(ctx, {
       type: 'line',
       data: { datasets },
@@ -1809,7 +1892,7 @@ const DashboardModule = (() => {
         interaction: { mode: 'porFecha', intersect: false },
         plugins: {
           legend: {
-            display: isStacked || (histDataset != null) || (extractoSinCorregir != null) || margenDatasets.length>0 || criticoDatasets.length>0 || (extractoCanonico != null) || datasets.some(d=>d.label?.startsWith('🏁')),
+            display: isStacked || chartMode === 'lines' || histDatasets.length > 0 || (extractoSinCorregir != null) || margenDatasets.length>0 || criticoDatasets.length>0 || (extractoCanonico != null) || datasets.some(d=>d.label?.startsWith('🏁')),
             labels: { color:'#a9b6cc', font:{size:11}, boxWidth:12, filter: i => !['MC p25','MC p10','MC p75','MC p90'].includes(i.text) }
           },
           tooltip: {
@@ -1837,6 +1920,9 @@ const DashboardModule = (() => {
                   const signo = aj.delta >= 0 ? '+' : '−';
                   return ` Corrección con saldo real: ${signo}${FinanceMath.eur(Math.abs(aj.delta))} (se preveían ${FinanceMath.eur(aj.saldoPrevisto)}, había ${FinanceMath.eur(aj.saldoReal)})`;
                 }
+                // Histórico real por cuenta: en apilado `y` es el borde de la
+                // banda; el saldo de la cuenta es `propio`.
+                if (ctx.raw?.propio !== undefined) return ` ${ctx.dataset.label}: ${FinanceMath.eur(ctx.raw.propio)}`;
                 if (isStacked) {
                   const dsIdx = stackedDatasets.findIndex(d => d.label === ctx.dataset.label);
                   if (dsIdx >= 0) {
@@ -1865,7 +1951,8 @@ const DashboardModule = (() => {
             grid: { color: 'rgba(255,255,255,0.07)' }
           },
           y: {
-            ticks: { color: '#6b7b96', callback: v => FinanceMath.eur(v) },
+            type: escalaLog ? 'logarithmic' : 'linear',
+            ticks: { color: '#6b7b96', callback: _tickY, autoSkip: !escalaLog },
             grid: { color: ctx => ctx.tick.value === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.07)' }
           }
         }
@@ -2367,7 +2454,20 @@ const DashboardModule = (() => {
     if (_repintarGraficas(['saldo'])) {
       _marcarActivo('chartMode', m);
       const banda = document.getElementById('banda-confianza');
-      if (banda) banda.innerHTML = _bandaConfianzaHtml(_ultimoExpensesFiltrados, chartMode);
+      // _bandaConfianzaHtml solo recibe el modo: con los gastos delante, el
+      // rótulo de la banda desaparecía al volver a «∑ Total».
+      if (banda) banda.innerHTML = _bandaConfianzaHtml(chartMode);
+      return;
+    }
+    render();
+  }
+  function toggleEscalaLog() {
+    escalaLog = !escalaLog;
+    if (_repintarGraficas(['saldo'])) {
+      document.querySelectorAll('[data-escala-log]').forEach(btn => {
+        btn.classList.toggle('active', escalaLog);
+        btn.setAttribute('aria-pressed', String(escalaLog));
+      });
       return;
     }
     render();
@@ -2415,7 +2515,7 @@ const DashboardModule = (() => {
     render();
   }
 
-  return { render, abrir, actualizar, toggleContarImprevistos, toggleCorregirSaldo, setVentanaVelas, setDashScope, setDashTab, limpiarSimulaciones, applyConfig, applyPreset, setChartMode, setTagGroupsMode, toggleTag, toggleTagGrupo, toggleGruposPanel, toggleTagCategoria, toggleAccFilter, clearAccFilter, toggleCriticos, toggleConfig, toggleAnalisis, verDetalleDistribucionMedia };
+  return { render, abrir, actualizar, toggleContarImprevistos, toggleCorregirSaldo, setVentanaVelas, setDashScope, setDashTab, limpiarSimulaciones, applyConfig, applyPreset, setChartMode, toggleEscalaLog, setTagGroupsMode, toggleTag, toggleTagGrupo, toggleGruposPanel, toggleTagCategoria, toggleAccFilter, clearAccFilter, toggleCriticos, toggleConfig, toggleAnalisis, verDetalleDistribucionMedia };
 })();
 
 // Publicado para el paquete nuevo: ver la nota al final de common/state.js.
