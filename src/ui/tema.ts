@@ -163,8 +163,24 @@ export function acentoDe({ modo, tono }: Estilo): { acento: string; pareja: stri
     rgb = hslARgb(tono, modo === 'dia' ? 78 : 79, luz);
   }
   // La pareja acompaña: misma distancia de luminosidad que en el original.
-  const pareja = hslARgb(tono + PAREJA, modo === 'dia' ? 82 : 84, luz + (modo === 'dia' ? 4 : -6));
+  let luzPareja = luz + (modo === 'dia' ? 4 : -6);
+  let pareja = hslARgb(tono + PAREJA, modo === 'dia' ? 82 : 84, luzPareja);
+  // De día el texto blanco cae encima de la pareja (ver `degradado`): también
+  // ella tiene que dejarlo leer.
+  while (modo === 'dia' && contraste(pareja, sobre) < 4.5 && luzPareja > 14) {
+    luzPareja -= 1;
+    pareja = hslARgb(tono + PAREJA, 82, luzPareja);
+  }
   return { acento: hex(rgb), pareja: hex(pareja), texto: hex(sobre), rgb };
+}
+
+/**
+ * El degradado de botones, logo e interruptores. De noche va del acento a su
+ * pareja, como siempre. De día se invierte: la pareja es la parte más
+ * luminosa, y así queda donde empieza el texto («+ Nuevo…», la «F»).
+ */
+export function degradado(modo: ModoEstilo, acento: string, pareja: string): string {
+  return modo === 'dia' ? `linear-gradient(105deg, ${pareja}, ${acento})` : `linear-gradient(105deg, ${acento}, ${pareja})`;
 }
 
 /** Todas las variables CSS de un estilo. */
@@ -184,7 +200,7 @@ export function variablesDe(estilo: Estilo): Record<string, string> {
     '--bg3': base['--surface-strong'],
     '--border': base['--hairline-soft'],
     '--border2': base['--hairline'],
-    '--gradient-accent': `linear-gradient(105deg, ${acento}, ${pareja})`,
+    '--gradient-accent': degradado(e.modo, acento, pareja),
     '--accent': acento,
     '--accent2': pareja,
     '--accent-rgb': `${r}, ${g}, ${b}`,
@@ -214,11 +230,14 @@ export function avisoDeTono(tono: number): string | null {
  * fuentes, y con la del sistema cada navegador la pintaría distinta.
  */
 export function faviconSvg(estilo: Estilo): string {
-  const { acento, pareja, texto } = acentoDe(normalizarEstilo(estilo));
+  const e = normalizarEstilo(estilo);
+  const { acento, pareja, texto } = acentoDe(e);
+  // Mismo sentido que el degradado de la interfaz (de día, invertido).
+  const [desde, hasta] = e.modo === 'dia' ? [pareja, acento] : [acento, pareja];
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
     `<defs><linearGradient id="g" x1="0" y1="0.4" x2="1" y2="0.6">` +
-    `<stop offset="0" stop-color="${acento}"/><stop offset="1" stop-color="${pareja}"/></linearGradient></defs>` +
+    `<stop offset="0" stop-color="${desde}"/><stop offset="1" stop-color="${hasta}"/></linearGradient></defs>` +
     `<rect width="32" height="32" rx="10" fill="url(#g)"/>` +
     `<g fill="${texto}"><rect x="10" y="7.5" width="4.4" height="17" rx="1.2"/>` +
     `<rect x="10" y="7.5" width="12.5" height="4.2" rx="1.2"/>` +

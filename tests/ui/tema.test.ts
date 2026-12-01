@@ -52,6 +52,16 @@ describe('colores del estilo', () => {
     }
   });
 
+  it('de día el degradado se invierte (lo luminoso donde empieza el texto) y su otro extremo también deja leer el texto', () => {
+    for (const { tono } of PALETAS) {
+      const { acento, pareja, texto } = acentoDe({ modo: 'dia', tono });
+      expect(variablesDe({ modo: 'dia', tono })['--gradient-accent']).toBe(`linear-gradient(105deg, ${pareja}, ${acento})`);
+      expect(contraste(rgbDe(pareja), rgbDe(texto)), String(tono)).toBeGreaterThanOrEqual(4.5);
+    }
+    const { acento, pareja } = acentoDe({ modo: 'noche', tono: 208 });
+    expect(variablesDe({ modo: 'noche', tono: 208 })['--gradient-accent']).toBe(`linear-gradient(105deg, ${acento}, ${pareja})`);
+  });
+
   it('en modo día el acento se lee sobre el fondo claro (contraste ≥ 3)', () => {
     for (const { tono } of PALETAS) {
       const { acento } = acentoDe({ modo: 'dia', tono });
