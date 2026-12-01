@@ -30,6 +30,21 @@ const DashboardModule = (() => {
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   }
 
+  /**
+   * Deja un punto por día: el último de cada `x` (fecha a medianoche). Las
+   * líneas del saldo son escalonadas, y lo que pasa dentro de un día no se ve a
+   * escala de meses; con 4.000 movimientos se dibujaban 4.000 puntos por línea
+   * para pintar a lo sumo uno por día. La entrada viene ordenada por fecha.
+   */
+  function _ultimoPorDia(puntos) {
+    const out = [];
+    for (const pt of puntos) {
+      if (out.length && out[out.length - 1].x === pt.x) out[out.length - 1] = pt;
+      else out.push(pt);
+    }
+    return out;
+  }
+
   function destroyCharts() { Object.values(charts).forEach(c=>{try{c.destroy();}catch{}}); charts={}; }
 
   // Toggles puramente visuales (ventanaVelas, chartMode, tagGroupsMode) no
@@ -55,6 +70,29 @@ const DashboardModule = (() => {
     personas: ['chart-personas-donut'],
     velas: ['velas'],
   };
+  // Lienzo de cada gráfica, para saber en qué pestaña está.
+  const _CANVAS_POR_NOMBRE = {
+    saldo: ['chart-saldo'], tags: ['chart-gastos-tags', 'chart-media-mensual'], breakdown: ['chart-breakdown-mensual'],
+    gastos: ['chart-expense-donut'], otros: ['chart-otros-donut'], saldos: ['chart-saldos-donut'],
+    personas: ['chart-personas-donut'], velas: ['chart-velas'],
+  };
+  // Gráficas que tocaba pintar pero están en una pestaña oculta. Se pintan al
+  // abrirla (setDashTab): crearlas a ciegas costaba su cálculo y su animación
+  // a cada repintado del cuadro de mando, y al abrir la pestaña había que
+  // redimensionarlas y se volvían a animar enteras.
+  let _graficasPendientes = new Set();
+  function _graficaOculta(nombre) {
+    const lienzo = (_CANVAS_POR_NOMBRE[nombre] || []).map(id => document.getElementById(id)).find(Boolean);
+    const panel = lienzo?.closest('[data-dash-tab-panel]');
+    return !!panel && panel.style.display === 'none';
+  }
+  function _pintarGrafica(nombre, pintar) {
+    if (_graficaOculta(nombre)) { _graficasPendientes.add(nombre); return; }
+    _graficasPendientes.delete(nombre);
+    try { pintar(); }
+    catch (e) { console.error(`[Dashboard] La gráfica "${nombre}" no se ha podido pintar:`, e); }
+  }
+
   // true si repintó (el dashboard ya se había pintado al menos una vez);
   // false si no había nada que repintar y toca un render() completo.
   function _repintarGraficas(nombres) {
@@ -66,8 +104,7 @@ const DashboardModule = (() => {
         try { charts[key]?.destroy(); } catch {}
         delete charts[key];
       }
-      try { entry[1](); }
-      catch (e) { console.error(`[Dashboard] La gráfica "${nombre}" no se ha podido repintar:`, e); }
+      _pintarGrafica(nombre, entry[1]);
     }
     return true;
   }
@@ -369,6 +406,17 @@ const DashboardModule = (() => {
    * de otro día.
    */
   const TOLERANCIA_PX = 24;
+  /**
+   * Animaciones de las gráficas: cortas (0,45 s en vez del segundo que trae
+   * Chart.js; cada fotograma de animación repinta la gráfica entera, y en un
+   * móvil eso se nota), y ninguna para quien pide menos movimiento.
+   */
+  function _respetarMenosMovimiento() {
+    if (!window.Chart) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) Chart.defaults.animation = false;
+    else if (Chart.defaults.animation) Chart.defaults.animation.duration = 450;
+  }
+
   function _registrarModoPorFecha() {
     const I = window.Chart?.Interaction?.modes;
     if (!I || I.porFecha) return;
@@ -466,6 +514,11 @@ const DashboardModule = (() => {
       b.style.color = activo ? 'var(--on-accent)' : '';
       b.style.borderColor = activo ? 'var(--accent)' : '';
     });
+    // Las que estaban esperando a esta pestaña, ahora que se ve.
+    for (const nombre of [..._graficasPendientes]) {
+      const entry = _ultimasGraficas?.find(([n]) => n === nombre);
+      if (entry) _pintarGrafica(nombre, entry[1]);
+    }
     requestAnimationFrame(() => Object.values(charts).forEach(c => { try { c.resize(); } catch {} }));
   }
 
@@ -1457,6 +1510,7 @@ const DashboardModule = (() => {
     _chartTimer = setTimeout(()=>{
       _chartTimer = null;
       _registrarModoPorFecha();
+      _respetarMenosMovimiento();
       // Cada gráfica va aislada: un fallo en una no puede dejar sin pintar a las
       // que vienen detrás, que es justo lo que pasó con `_tagMapConGrupos`.
       const _graficas = [
@@ -1469,10 +1523,8 @@ const DashboardModule = (() => {
         ['personas',   () => renderChartPersonasDonut(agregadoPersonas)],
         ['velas',      () => renderChartVelas(extracto)],
       ];
-      for (const [nombre, pintar] of _graficas) {
-        try { pintar(); }
-        catch (e) { console.error(`[Dashboard] La gráfica "${nombre}" no se ha podido pintar:`, e); }
-      }
+      _graficasPendientes = new Set();
+      for (const [nombre, pintar] of _graficas) _pintarGrafica(nombre, pintar);
       _ultimasGraficas = _graficas;
       _ultimoExpensesFiltrados = expenses;
       _ultimaActualizacion = new Date();
@@ -1490,7 +1542,7 @@ const DashboardModule = (() => {
     const SCN_COLORS = ['#a855f7','#fb923c','#f472b6','#60a5fa','#34d399','#facc15'];
 
     // Convert extracto to {x: timestamp, y: saldo} for time axis (summed total)
-    const saldoXY = extracto.map(e=>({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum }));
+    const saldoXY = _ultimoPorDia(extracto.map(e=>({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum })));
 
     // Per-account running saldos using ev.delta (correctly signed: + ingreso, - gasto).
     // Computed inline to avoid the cuantia sign-convention bug in saldosPorCuentaEnExtracto.
@@ -1501,11 +1553,13 @@ const DashboardModule = (() => {
     const perAccXY = extracto.map(ev => {
       const d = ev.delta ?? (ev.tipo === 'ingreso' ? Math.abs(ev.cuantia) : -Math.abs(ev.cuantia));
       if (ev.cuenta && _running[ev.cuenta] !== undefined) _running[ev.cuenta] += d;
-      return { ts: new Date(ev.fecha+'T00:00:00').getTime(), saldos: { ..._running } };
+      return { x: new Date(ev.fecha+'T00:00:00').getTime(), saldos: { ..._running } };
     });
+    // Un punto por día (el último), igual que la línea total: ver _ultimoPorDia.
+    const perAccDia = _ultimoPorDia(perAccXY).map(pt => ({ ts: pt.x, saldos: pt.saldos }));
 
     // Sort accounts by area under curve for stacked modes.
-    const _auc = acc => perAccXY.reduce((s, pt) => s + Math.max(0, pt.saldos[acc._id] ?? 0), 0);
+    const _auc = acc => perAccDia.reduce((s, pt) => s + Math.max(0, pt.saldos[acc._id] ?? 0), 0);
     if (chartMode === 'stacked') selectedAccs.sort((a, b) => _auc(b) - _auc(a));       // largest at bottom
     if (chartMode === 'stacked-rev') selectedAccs.sort((a, b) => _auc(a) - _auc(b));   // smallest at bottom
 
@@ -1653,7 +1707,7 @@ const DashboardModule = (() => {
       const hex = ACC_COLORS[idx % ACC_COLORS.length];
       return {
         label: acc.nombre,
-        data: perAccXY.map(pt => ({
+        data: perAccDia.map(pt => ({
           x: pt.ts,
           y: selectedAccs.slice(0, idx + 1).reduce((s, a) => s + (pt.saldos[a._id] ?? 0), 0),
         })),
@@ -1673,7 +1727,7 @@ const DashboardModule = (() => {
       const hex = ACC_COLORS[idx % ACC_COLORS.length];
       return {
         label: acc.nombre,
-        data: perAccXY.map(pt => ({ x: pt.ts, y: pt.saldos[acc._id] ?? 0 })),
+        data: perAccDia.map(pt => ({ x: pt.ts, y: pt.saldos[acc._id] ?? 0 })),
         borderColor: hex,
         backgroundColor: hex + '22',
         fill: false,
@@ -1752,7 +1806,7 @@ const DashboardModule = (() => {
     if (chartMode === 'summed' && extractoSinCorregir && extractoSinCorregir.length > 0) {
       datasets.push({
         label: 'Estimación desde el inicio (sin corregir)',
-        data: extractoSinCorregir.map(e => ({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum })),
+        data: _ultimoPorDia(extractoSinCorregir.map(e => ({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum }))),
         borderColor: 'rgba(201,211,227,0.45)', backgroundColor: 'transparent',
         borderWidth: 1.5, borderDash: [6,4], pointRadius: 0, pointHitRadius: 20,
         fill: false, tension: 0, stepped: 'after', order: 6,
@@ -1776,7 +1830,7 @@ const DashboardModule = (() => {
     if (extractoCanonico && extractoCanonico.length > 0) {
       datasets.push({
         label: 'Saldo canónico (sin simulaciones)',
-        data: extractoCanonico.map(e => ({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum })),
+        data: _ultimoPorDia(extractoCanonico.map(e => ({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum }))),
         borderColor: rgbaTema('accent-rgb', 0.32),
         backgroundColor: 'transparent',
         borderWidth: 1.5,
@@ -1884,11 +1938,14 @@ const DashboardModule = (() => {
       return pocas || _es125(v) ? FinanceMath.eur(v) : '';
     };
 
+    // Animar miles de puntos cuesta más que pintarlos: con muchos, sin animación.
+    const _puntosSaldo = datasets.reduce((s, d) => s + (d.data?.length || 0), 0);
     charts.saldo = new Chart(ctx, {
       type: 'line',
       data: { datasets },
       options: {
         responsive: true, maintainAspectRatio: false,
+        animation: _puntosSaldo > 1500 ? false : { duration: 400 },
         interaction: { mode: 'porFecha', intersect: false },
         plugins: {
           legend: {
@@ -2021,7 +2078,7 @@ const DashboardModule = (() => {
         responsive: true, maintainAspectRatio: false,
         animation: {
           duration: 500, easing: 'easeOutQuad',
-          delay: ctx => ctx.type === 'data' ? ctx.dataIndex * 90 : 0,
+          delay: ctx => ctx.type === 'data' ? ctx.dataIndex * Math.min(90, 450 / velas.length) : 0,
         },
         interaction: { mode: 'index', intersect: false },
         plugins: {
@@ -2121,7 +2178,7 @@ const DashboardModule = (() => {
       options:{
         indexAxis:'y',
         responsive:true, maintainAspectRatio:false,
-        animation:{ duration:550, easing:'easeOutQuad', delay: ctx => ctx.type==='data' ? ctx.dataIndex*100 : 0 },
+        animation:{ duration:450, easing:'easeOutQuad', delay: ctx => ctx.type==='data' ? ctx.dataIndex * Math.min(100, 450 / Math.max(1, ctx.chart.data.labels?.length || 1)) : 0 },
         plugins:{
           legend:{display:false},
           tooltip:{ backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1, titleColor:colorTema('text2'), bodyColor:colorTema('text'),
@@ -2240,7 +2297,7 @@ const DashboardModule = (() => {
       },
       options: {
         responsive:true, maintainAspectRatio:false,
-        animation:{ duration:550, easing:'easeOutQuad', delay: ctx => ctx.type==='data' ? ctx.dataIndex*100 : 0 },
+        animation:{ duration:450, easing:'easeOutQuad', delay: ctx => ctx.type==='data' ? ctx.dataIndex * Math.min(100, 450 / Math.max(1, ctx.chart.data.labels?.length || 1)) : 0 },
         interaction:{ mode:'index', intersect:false },
         plugins:{
           legend:{ labels:{ color:colorTema('text2'), font:{size:11}, boxWidth:12 } },
