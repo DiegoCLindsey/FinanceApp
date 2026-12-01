@@ -206,6 +206,28 @@ export function avisoDeTono(tono: number): string | null {
   return null;
 }
 
+// ── Favicon ────────────────────────────────────────────────────────────────
+
+/**
+ * El favicon: la «F» del logo sobre el degradado del acento, como la marca del
+ * menú. La F va dibujada con rectángulos y no con texto: un favicon no carga
+ * fuentes, y con la del sistema cada navegador la pintaría distinta.
+ */
+export function faviconSvg(estilo: Estilo): string {
+  const { acento, pareja, texto } = acentoDe(normalizarEstilo(estilo));
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
+    `<defs><linearGradient id="g" x1="0" y1="0.4" x2="1" y2="0.6">` +
+    `<stop offset="0" stop-color="${acento}"/><stop offset="1" stop-color="${pareja}"/></linearGradient></defs>` +
+    `<rect width="32" height="32" rx="10" fill="url(#g)"/>` +
+    `<g fill="${texto}"><rect x="10" y="7.5" width="4.4" height="17" rx="1.2"/>` +
+    `<rect x="10" y="7.5" width="12.5" height="4.2" rx="1.2"/>` +
+    `<rect x="10" y="14.3" width="10" height="3.9" rx="1.2"/></g></svg>`
+  );
+}
+
+export const faviconDataUrl = (estilo: Estilo) => `data:image/svg+xml,${encodeURIComponent(faviconSvg(estilo))}`;
+
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
 export function aplicarEstilo(estilo: Estilo, doc: Document = document): void {
@@ -217,10 +239,12 @@ export function aplicarEstilo(estilo: Estilo, doc: Document = document): void {
   raiz.style.colorScheme = e.modo === 'dia' ? 'light' : 'dark';
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--ink-900']);
   doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', e.modo === 'dia' ? 'light' : 'dark');
+  const favicon = faviconDataUrl(e);
+  doc.querySelector('link[rel="icon"]')?.setAttribute('href', favicon);
   try {
     // El espejo para el primer pintado: las variables ya calculadas, para que
     // el script del <head> no tenga que repetir estas cuentas.
-    doc.defaultView?.localStorage.setItem(CLAVE_ESPEJO, JSON.stringify({ estilo: e, vars }));
+    doc.defaultView?.localStorage.setItem(CLAVE_ESPEJO, JSON.stringify({ estilo: e, vars, favicon }));
   } catch {
     /* modo privado o almacenamiento lleno: el estilo se aplica igual */
   }

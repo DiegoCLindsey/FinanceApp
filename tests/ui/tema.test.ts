@@ -9,6 +9,7 @@ import {
   aplicarEstilo,
   avisoDeTono,
   contraste,
+  faviconSvg,
   instalarEditorEstilo,
   normalizarEstilo,
   variablesDe,
@@ -88,6 +89,36 @@ describe('aplicar el estilo', () => {
     const espejo = JSON.parse(localStorage.getItem(CLAVE_ESPEJO) as string);
     expect(espejo.estilo).toEqual({ modo: 'dia', tono: 208 });
     expect(espejo.vars['--accent']).toBe(raiz.style.getPropertyValue('--accent'));
+  });
+});
+
+describe('favicon', () => {
+  beforeEach(() => {
+    document.head.innerHTML = '<link rel="icon" type="image/svg+xml" href="favicon.svg"/>';
+    localStorage.clear();
+  });
+
+  it('es la F sobre el degradado del acento, con el texto de los botones', () => {
+    const svg = faviconSvg({ modo: 'dia', tono: 262 });
+    const { acento, pareja, texto } = acentoDe({ modo: 'dia', tono: 262 });
+    expect(svg).toContain(`stop-color="${acento}"`);
+    expect(svg).toContain(`stop-color="${pareja}"`);
+    expect(svg).toContain(`fill="${texto}"`);
+  });
+
+  it('el de noche y menta coincide con favicon.svg', async () => {
+    const fs = await import('node:fs');
+    const fichero = fs.readFileSync('favicon.svg', 'utf8');
+    for (const color of ['#2ee6a8', '#13c4e0', '#04241c']) expect(fichero).toContain(color);
+    expect(faviconSvg(ESTILO_DEFECTO)).toContain('#04241c');
+  });
+
+  it('al aplicar un estilo cambia el favicon y lo deja en el espejo para el primer pintado', () => {
+    aplicarEstilo({ modo: 'noche', tono: 208 });
+    const href = document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '';
+    expect(href.startsWith('data:image/svg+xml,')).toBe(true);
+    expect(decodeURIComponent(href)).toContain(acentoDe({ modo: 'noche', tono: 208 }).acento);
+    expect(JSON.parse(localStorage.getItem(CLAVE_ESPEJO) as string).favicon).toBe(href);
   });
 });
 

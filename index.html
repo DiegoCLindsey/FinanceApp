@@ -43,6 +43,8 @@
         for (var k in guardado.vars) raiz.style.setProperty(k, guardado.vars[k]);
         raiz.dataset.tema = guardado.estilo && guardado.estilo.modo === 'dia' ? 'dia' : 'noche';
         raiz.style.colorScheme = raiz.dataset.tema === 'dia' ? 'light' : 'dark';
+        var icono = document.querySelector('link[rel="icon"]');
+        if (icono && guardado.favicon) icono.setAttribute('href', guardado.favicon);
       }
     } catch (e) { /* sin estilo guardado: el de siempre */ }
   </script>
