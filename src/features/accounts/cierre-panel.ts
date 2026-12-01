@@ -133,7 +133,7 @@ function alMes(total: number, meses: number): string {
 
 /** Botón de modo, con el aspecto de pestaña seleccionada del resto de vistas. */
 function botonModo(modo: EstadoCierre['modo'], activo: boolean, etiqueta: string, titulo: string): string {
-  const seleccionado = activo ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : '';
+  const seleccionado = activo ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : '';
   return `<button class="btn-secondary btn-sm" data-cie-modo="${modo}" title="${esc(titulo)}" style="${seleccionado}">${esc(etiqueta)}</button>`;
 }
 

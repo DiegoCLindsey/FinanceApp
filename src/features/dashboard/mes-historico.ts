@@ -17,6 +17,7 @@
 // Chart.js llega del CDN como global; si no ha cargado (sin red), la ventana
 // funciona igual sin las gráficas: las fichas de cada mes también seleccionan.
 
+import { colorTema, rgbaTema } from '@/ui/tema';
 import { formatEUR } from '@/core/money';
 import type { ISODate } from '@/core/dates';
 import type { CashEvent } from '@/engine/types';
@@ -340,12 +341,12 @@ export function abrirHistoricoMeses(depsIniciales: HistoricoDeps): HTMLElement |
 
   // ── Gráficas ────────────────────────────────────────────────────────────────
 
-  const TEXTO = '#8b98ad';
-  const REJILLA = 'rgba(255,255,255,0.06)';
-  const SUPERFICIE = '#141b27';
+  const TEXTO = colorTema('text3');
+  const REJILLA = rgbaTema('contrast-rgb', 0.06);
+  const SUPERFICIE = colorTema('ink-800');
   const POSITIVO = '#2ee6a8';
   const NEGATIVO = '#ff6b6b';
-  const ACUMULADO = '#c9d3e3';
+  const ACUMULADO = colorTema('text2');
   const SALDO = '#e5b73b';
 
   /** `#rrggbb` con opacidad. */
@@ -392,7 +393,7 @@ export function abrirHistoricoMeses(depsIniciales: HistoricoDeps): HTMLElement |
     position: 'top',
     align: 'start',
     labels: {
-      color: '#c9d3e3',
+      color: colorTema('text2'),
       boxWidth: 10,
       boxHeight: 10,
       usePointStyle: true,
@@ -404,7 +405,7 @@ export function abrirHistoricoMeses(depsIniciales: HistoricoDeps): HTMLElement |
           strokeStyle: colores[i],
           lineWidth: 0,
           pointStyle: 'rectRounded',
-          fontColor: '#c9d3e3',
+          fontColor: colorTema('text2'),
           hidden: !chart.isDatasetVisible(i),
           datasetIndex: i,
         })),
@@ -427,9 +428,9 @@ export function abrirHistoricoMeses(depsIniciales: HistoricoDeps): HTMLElement |
       const { ctx, chartArea, scales } = chart;
       const x0 = primero === 0 ? chartArea.left : (scales.x.getPixelForValue(primero - 1) + scales.x.getPixelForValue(primero)) / 2;
       ctx.save();
-      ctx.fillStyle = 'rgba(255,255,255,0.035)';
+      ctx.fillStyle = rgbaTema('contrast-rgb', 0.035);
       ctx.fillRect(x0, chartArea.top, chartArea.right - x0, chartArea.bottom - chartArea.top);
-      ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+      ctx.strokeStyle = rgbaTema('contrast-rgb', 0.18);
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(x0, chartArea.top);
@@ -473,12 +474,12 @@ export function abrirHistoricoMeses(depsIniciales: HistoricoDeps): HTMLElement |
       },
     };
     const tooltip = (pie?: (i: number) => string) => ({
-      backgroundColor: '#0d131d',
-      borderColor: 'rgba(255,255,255,0.12)',
+      backgroundColor: colorTema('ink-800'),
+      borderColor: rgbaTema('contrast-rgb', 0.12),
       borderWidth: 1,
-      titleColor: '#eef3fb',
-      bodyColor: '#c9d3e3',
-      footerColor: '#8b98ad',
+      titleColor: colorTema('text'),
+      bodyColor: colorTema('text2'),
+      footerColor: colorTema('text3'),
       padding: 10,
       callbacks: {
         title: (items: { dataIndex: number }[]) => nombreMes(datos[items[0].dataIndex].mes),

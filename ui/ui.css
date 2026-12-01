@@ -94,7 +94,7 @@
    informa de que algo haya ido bien ni mal, pide una decisión. Y algo más ancho
    que un aviso corriente porque dentro lleva un nombre escrito por el usuario. */
 .toast-deshacer { max-width: 420px; color: var(--text); font-weight: 400; }
-.toast-ok { border-color: rgba(46,230,168,0.42); color: var(--accent); }
+.toast-ok { border-color: rgba(var(--accent-rgb), 0.42); color: var(--accent); }
 .toast-err { border-color: rgba(255,107,107,0.42); color: var(--red); }
 .toast-info { border-color: rgba(19,196,224,0.42); color: var(--blue); }
 @keyframes toastIn { from { transform: translateY(10px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
@@ -105,7 +105,7 @@
 .toast-guardado { max-width: 420px; color: var(--text); font-weight: 400; }
 .toast-guardado--pendiente { border-color: rgba(255,176,32,0.42); }
 .toast-guardado--subiendo  { border-color: rgba(19,196,224,0.42); }
-.toast-guardado--guardado  { border-color: rgba(46,230,168,0.42); color: var(--accent); }
+.toast-guardado--guardado  { border-color: rgba(var(--accent-rgb), 0.42); color: var(--accent); }
 .toast-guardado--error     { border-color: rgba(255,107,107,0.42); color: var(--red); }
 .guardado-giro {
   width: 13px; height: 13px; flex-shrink: 0; border-radius: 50%;
@@ -161,7 +161,7 @@
   box-shadow: var(--shadow);
   animation: pop-in 0.22s cubic-bezier(0.2,0.9,0.3,1);
 }
-.welcome-icon { width:60px;height:60px;background:var(--accent-dim);border:1px solid rgba(46,230,168,0.3);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;box-shadow:var(--glow-accent); }
+.welcome-icon { width:60px;height:60px;background:var(--accent-dim);border:1px solid rgba(var(--accent-rgb), 0.3);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;box-shadow:var(--glow-accent); }
 .welcome-icon svg { width:28px;height:28px;fill:var(--accent); }
 .welcome-title { font-family:var(--font-mono);font-size:22px;font-weight:700;letter-spacing:-0.03em;margin-bottom:10px; }
 .welcome-sub { font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:24px; }
@@ -192,7 +192,7 @@ details[open] .form-advanced-summary::before { transform: rotate(90deg); }
 .wizard-card { background:var(--ink-800); border:1px solid var(--hairline); border-radius:26px; padding:36px; width:100%; max-width:520px; box-shadow:var(--shadow); animation: pop-in 0.22s cubic-bezier(0.2,0.9,0.3,1); }
 .wizard-step-indicator { display:flex; gap:6px; margin-bottom:24px; }
 .wizard-step-dot { width:8px; height:8px; border-radius:50%; background:var(--hairline); transition:background 0.2s; }
-.wizard-step-dot.active { background:var(--accent); box-shadow:0 0 12px rgba(46,230,168,0.55); }
+.wizard-step-dot.active { background:var(--accent); box-shadow:0 0 12px rgba(var(--accent-rgb), 0.55); }
 .wizard-step-dot.done { background:var(--accent2); }
 .wizard-title { font-family:var(--font-mono); font-size:22px; font-weight:700; letter-spacing:-0.03em; margin-bottom:8px; }
 .wizard-sub { font-size:13px; color:var(--text2); line-height:1.6; margin-bottom:20px; }
@@ -221,17 +221,45 @@ details[open] .form-advanced-summary::before { transform: rotate(90deg); }
 }
 
 /* ── Tour guiado (ui/tour.ts) ─────────────────────────────────────────────── */
-.tour-boton { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 10px; vertical-align: middle; border-radius: 50%; border: 1px solid var(--hairline, rgba(255,255,255,0.14)); background: var(--surface, rgba(255,255,255,0.05)); color: var(--text2); font-family: var(--font-sans); font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; transition: color 0.18s, border-color 0.18s; }
+.tour-boton { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 10px; vertical-align: middle; border-radius: 50%; border: 1px solid var(--hairline, rgba(var(--contrast-rgb), 0.14)); background: var(--surface, rgba(var(--contrast-rgb), 0.05)); color: var(--text2); font-family: var(--font-sans); font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; transition: color 0.18s, border-color 0.18s; }
 .tour-boton:hover, .tour-boton:focus-visible { color: var(--accent); border-color: var(--accent); }
 .tour-capa { position: fixed; inset: 0; z-index: 1000; }
 /* El hueco iluminado: una sombra enorme oscurece todo lo demás. */
 .tour-foco { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(3,7,14,0.72); outline: 2px solid var(--accent); transition: top 0.25s ease, left 0.25s ease, width 0.25s ease, height 0.25s ease; pointer-events: none; }
-.tour-tarjeta { position: fixed; width: min(340px, calc(100vw - 24px)); background: var(--ink-800, #111a28); border: 1px solid var(--hairline, rgba(255,255,255,0.14)); border-radius: var(--radius, 12px); padding: 14px 16px 12px; box-shadow: 0 18px 40px -12px rgba(0,0,0,0.7); color: var(--text); transition: top 0.25s ease, left 0.25s ease; }
+.tour-tarjeta { position: fixed; width: min(340px, calc(100vw - 24px)); background: var(--ink-800, #111a28); border: 1px solid var(--hairline, rgba(var(--contrast-rgb), 0.14)); border-radius: var(--radius, 12px); padding: 14px 16px 12px; box-shadow: 0 18px 40px -12px rgba(0,0,0,0.7); color: var(--text); transition: top 0.25s ease, left 0.25s ease; }
 .tour-cerrar { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: none; background: transparent; color: var(--text3); font-size: 14px; cursor: pointer; border-radius: 6px; }
-.tour-cerrar:hover { color: var(--text); background: var(--surface, rgba(255,255,255,0.05)); }
+.tour-cerrar:hover { color: var(--text); background: var(--surface, rgba(var(--contrast-rgb), 0.05)); }
 .tour-paso { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); margin-bottom: 4px; }
 .tour-titulo { font-size: 15px; font-weight: 700; margin-bottom: 6px; padding-right: 22px; }
 .tour-texto { font-size: 13px; line-height: 1.55; color: var(--text2); }
 .tour-botones { display: flex; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .tour-botones button:disabled { opacity: 0.4; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .tour-foco, .tour-tarjeta { transition: none; } }
+
+/* ── Editor de estilo (ui/tema.ts) ────────────────────────────────────────── */
+.estilo-modos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.estilo-modo { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--hairline); background: var(--surface); color: var(--text2); font-family: var(--font-sans); font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color 0.18s, color 0.18s, background 0.18s; }
+.estilo-modo:hover { color: var(--text); }
+.estilo-modo.activo { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.estilo-paletas { display: flex; flex-wrap: wrap; gap: 8px; }
+.estilo-paleta { width: 36px; height: 36px; padding: 3px; border-radius: 50%; border: 2px solid transparent; background: none; cursor: pointer; transition: border-color 0.18s, transform 0.18s; }
+.estilo-paleta span { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.estilo-paleta:hover { transform: scale(1.06); }
+.estilo-paleta.activa { border-color: var(--text); }
+.estilo-paleta:focus-visible, .estilo-modo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Deslizador de tono: el propio círculo cromático, con la luminosidad del modo elegido. */
+.estilo-tono { -webkit-appearance: none; appearance: none; width: 100%; height: 12px; border-radius: var(--radius-pill); margin: 6px 0 0; cursor: pointer;
+  background: linear-gradient(to right, hsl(0,78%,var(--tono-modo,54%)), hsl(60,78%,var(--tono-modo,54%)), hsl(120,78%,var(--tono-modo,54%)), hsl(180,78%,var(--tono-modo,54%)), hsl(240,78%,var(--tono-modo,54%)), hsl(300,78%,var(--tono-modo,54%)), hsl(360,78%,var(--tono-modo,54%))); }
+.estilo-tono::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid var(--ink-900); box-shadow: 0 1px 6px rgba(0,0,0,0.45); }
+.estilo-tono::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid var(--ink-900); box-shadow: 0 1px 6px rgba(0,0,0,0.45); }
+/* Vista previa: una pantalla en miniatura con las variables del estilo candidato. */
+.estilo-preview { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--hairline); background: var(--ink-900); color: var(--text); font-size: 13px; }
+.estilo-preview-barra { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--chrome); border-bottom: 1px solid var(--hairline-soft); }
+.estilo-preview-logo { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: var(--gradient-accent); color: var(--on-accent); font-weight: 800; font-size: 12px; }
+.estilo-preview-menu { margin-left: auto; display: flex; gap: 4px; }
+.estilo-preview-menu span { padding: 3px 9px; border-radius: var(--radius-pill); color: var(--text3); font-size: 11px; font-weight: 600; }
+.estilo-preview-menu span.activo { background: var(--accent-dim); color: var(--accent); }
+.estilo-preview-cuerpo { display: grid; gap: 10px; padding: 12px; background: radial-gradient(120% 90% at 0% 0%, rgba(var(--accent-rgb), 0.12), transparent 60%); }
+.estilo-preview-card { margin: 0; padding: 12px; }
+.estilo-preview-cifra { font-size: 20px; font-weight: 700; color: var(--text); margin-top: 2px; }
+.estilo-preview-linea { display: block; width: 100%; height: 34px; margin: 4px 0 8px; }

@@ -1,3 +1,13 @@
+// Colores del tema ya resueltos, para lo que no entiende var() (las gráficas de
+// Chart.js pintan en <canvas>). Se leen al pintar: así siguen al modo día/noche
+// y a la paleta elegidos en «Estilo» (src/ui/tema.ts).
+function colorTema(nombre) {
+  return getComputedStyle(document.documentElement).getPropertyValue('--' + nombre).trim();
+}
+function rgbaTema(nombre, alfa) {
+  return 'rgba(' + colorTema(nombre) + ', ' + alfa + ')';
+}
+
 // ==================== UI_UTILS ====================
 // Depends on: State (common/state.js)
 const UI = (() => {

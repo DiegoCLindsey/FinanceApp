@@ -19,6 +19,13 @@
   --ink-800: #111a28;
   --ink-700: #182436;
 
+  /* Componentes RGB para transparencias: rgba(var(--contrast-rgb), 0.1).
+     «Contraste» es blanco de noche y tinta de día (ver src/ui/tema.ts, que
+     reescribe estas variables al cambiar de estilo). */
+  --contrast-rgb: 255, 255, 255;
+  --accent-rgb: 46, 230, 168;
+  --aurora-opacidad: 0.28;
+
   /* ---- Cristal: superficies TRANSLÚCIDAS, se apilan sobre la aurora ---- */
   --surface: rgba(255, 255, 255, 0.045);
   --surface-strong: rgba(255, 255, 255, 0.075);
@@ -44,12 +51,12 @@
   /* ---- Acento ---- */
   --accent: #2ee6a8;
   --accent2: #13c4e0;
-  --accent-dim: rgba(46, 230, 168, 0.13);
-  --accent-line: rgba(46, 230, 168, 0.32);
+  --accent-dim: rgba(var(--accent-rgb), 0.13);
+  --accent-line: rgba(var(--accent-rgb), 0.32);
   /* Texto sobre el degradado de acento: verde muy oscuro, no el fondo de la app */
   --on-accent: #04241c;
   --gradient-accent: linear-gradient(105deg, var(--accent), var(--accent2));
-  --glow-accent: 0 0 0 1px rgba(46, 230, 168, 0.25), 0 18px 45px -18px rgba(46, 230, 168, 0.55);
+  --glow-accent: 0 0 0 1px rgba(var(--accent-rgb), 0.25), 0 18px 45px -18px rgba(var(--accent-rgb), 0.55);
 
   /* ---- Semánticos ---- */
   --red: #ff6b6b;

@@ -1,0 +1,420 @@
+// ── ui/tema ───────────────────────────────────────────────────────────────────
+// Estilo de la aplicación: modo noche (el de siempre) o día, y el tono del
+// acento, que se elige girando el círculo cromático.
+//
+// Todo el color de la interfaz sale de variables CSS (common/variables.css).
+// Aplicar un estilo es reescribir esas variables en <html>; no hay una hoja de
+// estilos por tema. Lo que pinta un <canvas> (Chart.js) no entiende var(), así
+// que lee el valor ya resuelto con `colorTema()` al pintar.
+//
+// Coherencia del acento: el tono elegido mueve a la vez el acento, su pareja
+// (el segundo color de los degradados, siempre 28° más allá, como menta→cian
+// en el original), los fondos tenues, los bordes y el brillo. Saturación y
+// luminosidad no se tocan, salvo para el modo día, que necesita un acento más
+// oscuro para leerse sobre blanco. El texto encima del acento (botones) se
+// elige negro o blanco según el contraste. Los colores con significado (rojo
+// de los avisos, ámbar de las alertas) no giran: si giraran, dejarían de
+// significar lo mismo.
+//
+// El estilo se guarda en la configuración (`config.estilo`) y, además, en una
+// clave suelta de localStorage: la configuración puede ir cifrada y no está
+// hasta después del inicio de sesión, y el estilo hace falta antes del primer
+// pintado (ver el script del <head> de index.html).
+
+export type ModoEstilo = 'noche' | 'dia';
+export interface Estilo {
+  modo: ModoEstilo;
+  /** Tono del acento, en grados (0-359) del círculo cromático. */
+  tono: number;
+}
+
+/** El de siempre: noche y menta. Con él se pintan exactamente los colores originales. */
+export const ESTILO_DEFECTO: Estilo = { modo: 'noche', tono: 160 };
+export const CLAVE_ESPEJO = 'financeapp-estilo';
+
+/** Separación entre el acento y su pareja en los degradados. */
+const PAREJA = 28;
+
+export const PALETAS: { nombre: string; tono: number }[] = [
+  { nombre: 'Menta', tono: 160 },
+  { nombre: 'Esmeralda', tono: 135 },
+  { nombre: 'Lima', tono: 95 },
+  { nombre: 'Turquesa', tono: 182 },
+  { nombre: 'Azul', tono: 208 },
+  { nombre: 'Índigo', tono: 232 },
+  { nombre: 'Violeta', tono: 262 },
+  { nombre: 'Orquídea', tono: 288 },
+  { nombre: 'Rosa', tono: 318 },
+  { nombre: 'Naranja', tono: 24 },
+];
+
+// Lo que cambia entre modos, aparte del acento. Noche son los valores de
+// common/variables.css tal cual.
+const BASE: Record<ModoEstilo, Record<string, string>> = {
+  noche: {
+    '--ink-900': '#070b12',
+    '--ink-850': '#0b111c',
+    '--ink-800': '#111a28',
+    '--ink-700': '#182436',
+    '--contrast-rgb': '255, 255, 255',
+    '--surface': 'rgba(255, 255, 255, 0.045)',
+    '--surface-strong': 'rgba(255, 255, 255, 0.075)',
+    '--hairline': 'rgba(255, 255, 255, 0.1)',
+    '--hairline-soft': 'rgba(255, 255, 255, 0.06)',
+    '--chrome': 'rgba(11, 17, 28, 0.94)',
+    '--text': '#eef3fb',
+    '--text2': '#a9b6cc',
+    '--text3': '#6b7b96',
+    '--red': '#ff6b6b',
+    '--red-dim': 'rgba(255, 107, 107, 0.13)',
+    '--yellow': '#ffb020',
+    '--yellow-dim': 'rgba(255, 176, 32, 0.13)',
+    '--blue': '#13c4e0',
+    '--blue-dim': 'rgba(19, 196, 224, 0.13)',
+    '--violet': '#a78bfa',
+    '--violet-dim': 'rgba(167, 139, 250, 0.13)',
+    '--shadow': '0 22px 60px -24px rgba(0, 0, 0, 0.85)',
+    '--aurora-opacidad': '0.28',
+  },
+  dia: {
+    '--ink-900': '#f3f6fa',
+    '--ink-850': '#e9eef4',
+    '--ink-800': '#ffffff',
+    '--ink-700': '#dde5ee',
+    '--contrast-rgb': '14, 32, 48',
+    '--surface': 'rgba(255, 255, 255, 0.72)',
+    '--surface-strong': 'rgba(14, 32, 48, 0.06)',
+    '--hairline': 'rgba(14, 32, 48, 0.14)',
+    '--hairline-soft': 'rgba(14, 32, 48, 0.09)',
+    '--chrome': 'rgba(255, 255, 255, 0.94)',
+    '--text': '#0e1b24',
+    '--text2': '#3f5566',
+    '--text3': '#667a8a',
+    '--red': '#d23f36',
+    '--red-dim': 'rgba(210, 63, 54, 0.11)',
+    '--yellow': '#a86a00',
+    '--yellow-dim': 'rgba(168, 106, 0, 0.12)',
+    '--blue': '#0b86a6',
+    '--blue-dim': 'rgba(11, 134, 166, 0.11)',
+    '--violet': '#6d4fd1',
+    '--violet-dim': 'rgba(109, 79, 209, 0.11)',
+    '--shadow': '0 18px 44px -24px rgba(14, 32, 48, 0.35)',
+    '--aurora-opacidad': '0.16',
+  },
+};
+
+// ── Color ──────────────────────────────────────────────────────────────────
+
+type RGB = [number, number, number];
+
+function hslARgb(h: number, s: number, l: number): RGB {
+  const tono = ((h % 360) + 360) % 360;
+  const sat = s / 100;
+  const luz = l / 100;
+  const k = (n: number) => (n + tono / 30) % 12;
+  const a = sat * Math.min(luz, 1 - luz);
+  const f = (n: number) => luz - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+}
+
+const hex = ([r, g, b]: RGB) => `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** Luminancia relativa (WCAG). */
+function luminancia([r, g, b]: RGB): number {
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+export function contraste(a: RGB, b: RGB): number {
+  const [l1, l2] = [luminancia(a), luminancia(b)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+export function normalizarEstilo(e: Partial<Estilo> | null | undefined): Estilo {
+  const modo: ModoEstilo = e?.modo === 'dia' ? 'dia' : 'noche';
+  const t = Number(e?.tono);
+  const tono = Number.isFinite(t) ? ((Math.round(t) % 360) + 360) % 360 : ESTILO_DEFECTO.tono;
+  return { modo, tono };
+}
+
+/** Los colores del acento para un tono y un modo. */
+export function acentoDe({ modo, tono }: Estilo): { acento: string; pareja: string; texto: string; rgb: RGB } {
+  // El estilo de siempre, al píxel: redondear el HSL movería el último dígito.
+  if (modo === 'noche' && tono === ESTILO_DEFECTO.tono) {
+    return { acento: '#2ee6a8', pareja: '#13c4e0', texto: '#04241c', rgb: [46, 230, 168] };
+  }
+  // Noche: los valores HSL exactos de menta (#2ee6a8) y cian (#13c4e0).
+  // Día: el mismo tono, más oscuro, para que se lea sobre fondo claro.
+  // El texto de los botones: de noche, el mismo tono muy oscuro (como el
+  // original); de día, blanco. Los tonos no son igual de luminosos a la misma
+  // luminosidad HSL (un violeta es mucho más oscuro que una lima), así que el
+  // acento se aclara (noche) u oscurece (día) lo justo para que ese texto se
+  // lea con un contraste de al menos 4,5:1. El tono no se toca.
+  const oscuro = hslARgb(tono + 5, 80, 8);
+  const blanco: RGB = [255, 255, 255];
+  const sobre = modo === 'dia' ? blanco : oscuro;
+  let luz = modo === 'dia' ? 32 : 54;
+  let rgb = hslARgb(tono, modo === 'dia' ? 78 : 79, luz);
+  while (contraste(rgb, sobre) < 4.5 && luz > 14 && luz < 80) {
+    luz += modo === 'dia' ? -1 : 1;
+    rgb = hslARgb(tono, modo === 'dia' ? 78 : 79, luz);
+  }
+  // La pareja acompaña: misma distancia de luminosidad que en el original.
+  const pareja = hslARgb(tono + PAREJA, modo === 'dia' ? 82 : 84, luz + (modo === 'dia' ? 4 : -6));
+  return { acento: hex(rgb), pareja: hex(pareja), texto: hex(sobre), rgb };
+}
+
+/** Todas las variables CSS de un estilo. */
+export function variablesDe(estilo: Estilo): Record<string, string> {
+  const e = normalizarEstilo(estilo);
+  const { acento, pareja, texto, rgb } = acentoDe(e);
+  const [r, g, b] = rgb;
+  const base = BASE[e.modo];
+  return {
+    ...base,
+    // Los alias de common/variables.css. Hay que darlos ya resueltos: una
+    // variable que apunta a otra se resuelve en :root y se hereda con el valor
+    // de allí, así que la vista previa (que redefine las de base en un <div>)
+    // los vería con el estilo de la página y no con el que se está probando.
+    '--bg': base['--ink-900'],
+    '--bg2': base['--surface'],
+    '--bg3': base['--surface-strong'],
+    '--border': base['--hairline-soft'],
+    '--border2': base['--hairline'],
+    '--gradient-accent': `linear-gradient(105deg, ${acento}, ${pareja})`,
+    '--accent': acento,
+    '--accent2': pareja,
+    '--accent-rgb': `${r}, ${g}, ${b}`,
+    '--accent-dim': `rgba(${r}, ${g}, ${b}, 0.13)`,
+    '--accent-line': `rgba(${r}, ${g}, ${b}, 0.32)`,
+    '--on-accent': texto,
+    '--glow-accent': `0 0 0 1px rgba(${r}, ${g}, ${b}, 0.25), 0 18px 45px -18px rgba(${r}, ${g}, ${b}, 0.55)`,
+  };
+}
+
+/**
+ * Un tono que se confunde con un color que ya significa algo: el rojo de lo
+ * negativo o el ámbar de las alertas. Se avisa, no se impide.
+ */
+export function avisoDeTono(tono: number): string | null {
+  const t = ((tono % 360) + 360) % 360;
+  if (t >= 340 || t <= 12) return 'Este tono se parece al rojo que marca saldos negativos y errores: puede confundirse.';
+  if (t >= 30 && t <= 50) return 'Este tono se parece al ámbar de las alertas: puede confundirse.';
+  return null;
+}
+
+// ── Aplicar ────────────────────────────────────────────────────────────────
+
+export function aplicarEstilo(estilo: Estilo, doc: Document = document): void {
+  const e = normalizarEstilo(estilo);
+  const vars = variablesDe(e);
+  const raiz = doc.documentElement;
+  for (const [k, v] of Object.entries(vars)) raiz.style.setProperty(k, v);
+  raiz.dataset.tema = e.modo;
+  raiz.style.colorScheme = e.modo === 'dia' ? 'light' : 'dark';
+  doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--ink-900']);
+  doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', e.modo === 'dia' ? 'light' : 'dark');
+  try {
+    // El espejo para el primer pintado: las variables ya calculadas, para que
+    // el script del <head> no tenga que repetir estas cuentas.
+    doc.defaultView?.localStorage.setItem(CLAVE_ESPEJO, JSON.stringify({ estilo: e, vars }));
+  } catch {
+    /* modo privado o almacenamiento lleno: el estilo se aplica igual */
+  }
+}
+
+/** Valor resuelto de una variable del tema (`colorTema('text3')`), para lo que no entiende var(). */
+export function colorTema(nombre: string, doc: Document = document): string {
+  return doc.defaultView?.getComputedStyle(doc.documentElement).getPropertyValue(`--${nombre}`).trim() ?? '';
+}
+
+/** `rgba()` con una variable `--x-rgb` del tema: `rgbaTema('accent-rgb', 0.2)`. */
+export function rgbaTema(nombre: string, alfa: number, doc: Document = document): string {
+  return `rgba(${colorTema(nombre, doc)}, ${alfa})`;
+}
+
+// ── Editor ─────────────────────────────────────────────────────────────────
+
+export interface DepsEditorEstilo {
+  /** El estilo guardado ahora mismo. */
+  actual: () => Estilo;
+  /** Guarda el estilo en la configuración. */
+  guardar: (estilo: Estilo) => void;
+  doc?: Document;
+}
+
+const estiloVars = (vars: Record<string, string>) =>
+  Object.entries(vars)
+    .map(([k, v]) => `${k}:${v}`)
+    .join(';');
+
+/** La vista previa: una pantalla en miniatura pintada con las variables del estilo candidato. */
+export function vistaPreviaHtml(estilo: Estilo): string {
+  const vars = variablesDe(estilo);
+  return `<div class="estilo-preview" data-estilo-preview style="${estiloVars(vars)}">
+    <div class="estilo-preview-barra">
+      <span class="estilo-preview-logo">F</span><strong>Finance<span style="color:var(--accent)">App</span></strong>
+      <span class="estilo-preview-menu"><span class="activo">Dashboard</span><span>Préstamos</span></span>
+    </div>
+    <div class="estilo-preview-cuerpo">
+      <div class="card estilo-preview-card">
+        <div class="card-title">Saldo actual</div>
+        <div class="estilo-preview-cifra">12.480,00 €</div>
+        <svg viewBox="0 0 120 34" class="estilo-preview-linea" aria-hidden="true">
+          <path d="M0 26 L20 22 L40 24 L60 14 L80 16 L100 8 L120 6" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <div class="flex gap-6 flex-wrap">
+          <span class="tag active">alquiler</span>
+          <span class="badge" style="background:var(--red-dim);color:var(--red)">−120 €</span>
+          <span class="badge" style="background:var(--yellow-dim);color:var(--yellow)">Aviso</span>
+        </div>
+      </div>
+      <div class="flex gap-8 items-center flex-wrap">
+        <button type="button" class="btn-primary btn-sm" tabindex="-1">Guardar</button>
+        <button type="button" class="btn-secondary btn-sm" tabindex="-1">Cancelar</button>
+        <label class="toggle" aria-hidden="true"><input type="checkbox" checked tabindex="-1"/><span class="toggle-slider"></span></label>
+      </div>
+      <div class="text-sm" style="color:var(--text2)">Texto secundario <span style="color:var(--text3)">· y terciario</span></div>
+    </div>
+  </div>`;
+}
+
+export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => void; detener: () => void } {
+  const doc = deps.doc ?? document;
+  const ID_BOTON = 'btn-estilo';
+
+  function abrir(): void {
+    const overlay = doc.getElementById('modal-overlay');
+    const actual = doc.getElementById('modal-content');
+    if (!overlay || !actual) return;
+    const content = actual.cloneNode(false) as HTMLElement;
+    actual.replaceWith(content);
+    doc.getElementById('modal-box')?.classList.remove('modal-box--ancho');
+
+    let borrador = normalizarEstilo(deps.actual());
+
+    const pintar = () => {
+      const aviso = avisoDeTono(borrador.tono);
+      content.innerHTML = `
+        <div class="modal-title">Estilo</div>
+        <p class="text-sm" style="color:var(--text2);margin:0 0 14px">
+          Elige el modo y el color de la aplicación. La vista previa cambia al momento; nada se aplica hasta que guardas.
+        </p>
+        <div class="form-group">
+          <span class="form-label" id="estilo-modo-etq">Modo</span>
+          <div class="estilo-modos" role="radiogroup" aria-labelledby="estilo-modo-etq">
+            ${(['noche', 'dia'] as ModoEstilo[])
+              .map(
+                (m) => `<button type="button" class="estilo-modo${borrador.modo === m ? ' activo' : ''}" role="radio"
+                  aria-checked="${borrador.modo === m}" data-estilo-modo="${m}">
+                  <span aria-hidden="true">${m === 'noche' ? '🌙' : '☀️'}</span>${m === 'noche' ? 'Noche' : 'Día'}</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="form-group mt-8">
+          <span class="form-label" id="estilo-paleta-etq">Paleta</span>
+          <div class="estilo-paletas" role="radiogroup" aria-labelledby="estilo-paleta-etq">
+            ${PALETAS.map((p) => {
+              const { acento, pareja } = acentoDe({ modo: borrador.modo, tono: p.tono });
+              const activa = borrador.tono === p.tono;
+              return `<button type="button" class="estilo-paleta${activa ? ' activa' : ''}" role="radio" aria-checked="${activa}"
+                data-estilo-tono="${p.tono}" title="${p.nombre}" aria-label="${p.nombre}">
+                <span style="background:linear-gradient(105deg,${acento},${pareja})"></span></button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="form-group mt-8">
+          <label class="form-label" for="estilo-tono">Tono a medida · <span data-estilo-grados>${borrador.tono}°</span></label>
+          <input type="range" id="estilo-tono" class="estilo-tono" min="0" max="359" step="1" value="${borrador.tono}"
+            style="--tono-modo:${borrador.modo === 'dia' ? '32%' : '54%'}"/>
+          <div class="text-sm mt-4" data-estilo-aviso style="color:var(--yellow);min-height:1.2em">${aviso ?? ''}</div>
+        </div>
+        <div class="form-group mt-8">
+          <span class="form-label">Vista previa</span>
+          <div data-estilo-preview-host>${vistaPreviaHtml(borrador)}</div>
+        </div>
+        <div class="flex gap-8 mt-16" style="justify-content:space-between;flex-wrap:wrap">
+          <button type="button" class="btn-secondary" data-estilo-restablecer title="Noche y menta, el estilo original">Restablecer</button>
+          <div class="flex gap-8">
+            <button type="button" class="btn-secondary" data-estilo-cancelar>Cancelar</button>
+            <button type="button" class="btn-primary" data-estilo-guardar>Guardar</button>
+          </div>
+        </div>`;
+    };
+
+    /** Solo la vista previa y lo que depende del tono: repintar todo perdería el arrastre del deslizador. */
+    const refrescarPreview = () => {
+      const host = content.querySelector('[data-estilo-preview-host]');
+      if (host) host.innerHTML = vistaPreviaHtml(borrador);
+      const grados = content.querySelector('[data-estilo-grados]');
+      if (grados) grados.textContent = `${borrador.tono}°`;
+      const aviso = content.querySelector('[data-estilo-aviso]');
+      if (aviso) aviso.textContent = avisoDeTono(borrador.tono) ?? '';
+      content.querySelectorAll<HTMLElement>('[data-estilo-tono]').forEach((b) => {
+        const activa = Number(b.dataset.estiloTono) === borrador.tono;
+        b.classList.toggle('activa', activa);
+        b.setAttribute('aria-checked', String(activa));
+      });
+    };
+
+    const cerrar = () => overlay.classList.add('hidden');
+
+    content.addEventListener('click', (ev) => {
+      const t = ev.target as HTMLElement;
+      const modo = t.closest<HTMLElement>('[data-estilo-modo]');
+      const tono = t.closest<HTMLElement>('[data-estilo-tono]');
+      if (modo) {
+        borrador = { ...borrador, modo: modo.dataset.estiloModo as ModoEstilo };
+        pintar();
+      } else if (tono) {
+        borrador = { ...borrador, tono: Number(tono.dataset.estiloTono) };
+        const range = content.querySelector<HTMLInputElement>('#estilo-tono');
+        if (range) range.value = String(borrador.tono);
+        refrescarPreview();
+      } else if (t.closest('[data-estilo-restablecer]')) {
+        borrador = { ...ESTILO_DEFECTO };
+        pintar();
+      } else if (t.closest('[data-estilo-cancelar]')) {
+        cerrar();
+      } else if (t.closest('[data-estilo-guardar]')) {
+        deps.guardar(borrador);
+        aplicarEstilo(borrador, doc);
+        cerrar();
+      }
+    });
+    content.addEventListener('input', (ev) => {
+      const t = ev.target as HTMLInputElement;
+      if (t.id !== 'estilo-tono') return;
+      borrador = { ...borrador, tono: Number(t.value) };
+      refrescarPreview();
+    });
+
+    pintar();
+    overlay.classList.remove('hidden');
+  }
+
+  /** Botón «Estilo» en el pie del menú, justo antes de «Administrar datos». */
+  function ponerBoton(): void {
+    if (doc.getElementById(ID_BOTON)) return;
+    const pie = doc.querySelector('.sidebar-footer');
+    if (!pie) return;
+    const btn = doc.createElement('button');
+    btn.id = ID_BOTON;
+    btn.className = 'nav-btn';
+    btn.title = 'Modo día o noche y color de la aplicación';
+    btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg><span>Estilo</span>`;
+    btn.addEventListener('click', () => {
+      doc.getElementById('sidebar')?.classList.remove('open');
+      doc.getElementById('sidebar-overlay')?.classList.add('hidden');
+      abrir();
+    });
+    pie.insertBefore(btn, doc.getElementById('btn-data-mgmt'));
+  }
+
+  ponerBoton();
+  return { abrir, detener: () => doc.getElementById(ID_BOTON)?.remove() };
+}

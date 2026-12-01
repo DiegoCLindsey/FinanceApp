@@ -1,7 +1,7 @@
 /* ==================== EXPENSES ==================== */
 .tag-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 4px; }
 .tag-filter-bar .tag { cursor: pointer; }
-.tag-filter-bar .tag:hover { border-color: rgba(46,230,168,0.4); color: var(--accent); }
+.tag-filter-bar .tag:hover { border-color: rgba(var(--accent-rgb), 0.4); color: var(--accent); }
 .exp-table-head, .exp-table-row { display: grid; grid-template-columns: 2fr 80px 100px 130px 90px 150px 120px; gap: 8px; padding: 8px 10px; align-items: center; }
 /* Con varios badges a la vez (básico + reparto, por ejemplo) no siempre caben en
    una sola línea aunque la columna se haya ensanchado: que se apilen en vez de

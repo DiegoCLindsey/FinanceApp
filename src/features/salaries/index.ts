@@ -71,7 +71,7 @@ export function createSalariesFeature(deps: SalariesViewDeps): FeatureManifest {
     if (activas.length < 2) return '';
     const boton = (id: string | null, etiqueta: string) =>
       `<button class="btn-secondary btn-sm" data-persona-tab="${id === null ? '' : esc(id)}"
-               style="${personaTabId === id ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : ''}">${esc(etiqueta)}</button>`;
+               style="${personaTabId === id ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : ''}">${esc(etiqueta)}</button>`;
     return `<div class="flex gap-6 mt-8 flex-wrap">
       ${boton(null, 'Todas')}
       ${activas.map((p) => boton(p._id, p.nombre)).join('')}

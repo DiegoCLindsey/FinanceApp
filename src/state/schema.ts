@@ -255,6 +255,11 @@ export type FeatureFlags = Record<string, boolean>;
 
 export interface AppConfig {
   /**
+   * Estilo de la interfaz: modo noche o día y tono del acento (0-359°). Lo
+   * aplica y lo edita ui/tema. Ausente = noche y menta, el de siempre.
+   */
+  estilo?: { modo: 'noche' | 'dia'; tono: number };
+  /**
    * Periodo que se mira. En «hoy ± X» (`periodoModo` sin definir o
    * 'relativo') estas dos fechas las calcula el store al leer; solo mandan las
    * guardadas en 'especifico'. Ver core/periodo.

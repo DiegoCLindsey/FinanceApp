@@ -19,7 +19,7 @@ export function pestanasCuentasHtml(activa: PestanaCuentas): string {
     ${PESTANAS_CUENTAS.map(
       (p) =>
         `<button class="btn-secondary btn-sm" data-cuentas-tab="${p.id}" style="${
-          p.id === activa ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : ''
+          p.id === activa ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : ''
         }">${p.etiqueta}</button>`,
     ).join('')}
   </div>`;

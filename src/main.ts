@@ -57,6 +57,7 @@ import { createGating } from './ui/gating';
 import { instalarDeshacer } from './ui/deshacer';
 import { instalarBuscador } from './ui/buscador';
 import { instalarTours } from './ui/tour';
+import { aplicarEstilo, instalarEditorEstilo, normalizarEstilo, type Estilo } from './ui/tema';
 import { TOURS } from './app/tours';
 import { AYUDAS_FORMULARIO, AYUDA_FORMULARIO_GENERICA } from './app/ayuda-formularios';
 import { instalarCamposFecha } from './ui/campos-fecha';
@@ -142,6 +143,10 @@ export interface FinanceAppNamespace {
      * ventana de formulario. Devuelve el `detener`.
      */
     instalarTours: () => () => void;
+    /** Pone el botón «Estilo» en el menú (modo día/noche y paleta). Devuelve el `detener`. */
+    instalarEstilo: () => () => void;
+    /** Abre el editor de estilo. */
+    abrirEstilo: () => void;
     /**
      * Monta el aviso de «cambios sin guardar». Lo consume `data-io` para que el
      * temporizador de autoguardado enseñe el mismo «Subiendo… → ¡Guardado!».
@@ -386,6 +391,35 @@ function bootstrap(): FinanceAppNamespace {
   // antes sin ninguna señal de estar caducadas. Solo el dashboard: las vistas
   // nuevas se refrescan solas (`deps.refrescar`) y repintarlas aquí duplicaría
   // el trabajo y les haría perder el estado abierto de sus tarjetas.
+  // ── Estilo (modo día/noche y paleta) ─────────────────────────────────────
+  // Se aplica en cuanto la configuración trae uno, y otra vez si cambia (al
+  // iniciar sesión se carga la configuración guardada; al cambiar de proyecto,
+  // la de ese proyecto). Sin estilo en la configuración no se toca nada: ya lo
+  // ha puesto el script del <head> con lo último que se usó en este navegador.
+  const estiloGuardado = (): Estilo => normalizarEstilo(store.get('config').estilo);
+  let estiloAplicado = '';
+  const aplicarEstiloSiCambia = () => {
+    const guardado = store.get('config').estilo;
+    if (!guardado || typeof document === 'undefined') return;
+    const e = normalizarEstilo(guardado);
+    const clave = `${e.modo}:${e.tono}`;
+    if (clave === estiloAplicado) return;
+    estiloAplicado = clave;
+    aplicarEstilo(e);
+    // Las gráficas leen el color al pintar: hay que repintarlas.
+    (globalThis as { Router?: { rerender?: () => void } }).Router?.rerender?.();
+  };
+  aplicarEstiloSiCambia();
+  store.subscribe((clave) => {
+    if (clave === 'config') aplicarEstiloSiCambia();
+  });
+  let editorEstiloMontado: ReturnType<typeof instalarEditorEstilo> | null = null;
+  const editorEstilo = () =>
+    (editorEstiloMontado ??= instalarEditorEstilo({
+      actual: estiloGuardado,
+      guardar: (estilo) => store.patchConfig({ estilo }),
+    }));
+
   const refrescarLegacy = () => {
     const g = globalThis as {
       State?: { load?: () => unknown };
@@ -573,6 +607,8 @@ function bootstrap(): FinanceAppNamespace {
       // Lo rellena `arrancarAvisoGuardado()` al montar el shell; hasta entonces
       // es null y quien lo consulte debe comprobarlo.
       avisoGuardado: null as Guardado | null,
+      instalarEstilo: () => editorEstilo().detener,
+      abrirEstilo: () => editorEstilo().abrir(),
       instalarTours: () =>
         instalarTours({ tours: TOURS, formularios: AYUDAS_FORMULARIO, formularioGenerico: AYUDA_FORMULARIO_GENERICA }).detener,
       instalarBuscador: () =>
@@ -691,6 +727,7 @@ if (app) {
       app.ui.instalarDeshacer();
       app.ui.instalarBuscador();
       app.ui.instalarTours();
+      app.ui.instalarEstilo();
       // El aviso de cambios sin guardar. Solo tiene sentido con un destino de
       // copia configurado: sin nube no hay nada que subir y el aviso sería ruido.
       const g = globalThis as {

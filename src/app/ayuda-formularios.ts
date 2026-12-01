@@ -243,6 +243,26 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
     ],
   },
   {
+    si: '#estilo-tono',
+    pasos: [
+      ventana('Estilo', 'El aspecto de la aplicación. Se guarda en tu configuración y se aplica en todas las pantallas.'),
+      zona('[data-estilo-modo]', 'Modo', 'Noche: fondo oscuro, el de siempre. Día: fondo claro, mejor con mucha luz.', '.estilo-modos'),
+      zona(
+        '[data-estilo-tono]',
+        'Paleta',
+        'El color de los botones, lo activo y los realces. Al cambiarlo, todos sus tonos giran a la vez para que combinen.',
+        '.estilo-paletas',
+      ),
+      campo(
+        'estilo-tono',
+        'Tono a medida',
+        'Cualquier color del círculo. Si se parece al rojo o al ámbar de los avisos, te lo dice: podría confundirse.',
+      ),
+      zona('[data-estilo-preview]', 'Vista previa', 'Así se verá. Nada cambia en la aplicación hasta que pulsas «Guardar».'),
+      zona('[data-estilo-restablecer]', 'Restablecer', 'Vuelve a noche y menta, el estilo original.'),
+    ],
+  },
+  {
     si: '#persona-nuevo-nombre',
     pasos: [
       ventana('Personas', 'Las personas con las que compartes gastos, préstamos o nóminas, para repartirlos entre ellas.'),

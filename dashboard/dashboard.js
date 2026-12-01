@@ -288,7 +288,7 @@ const DashboardModule = (() => {
           Ingresos (${FinanceMath.eur(totalIngresos)}) − Necesidades − Deseos${d.tags.length ? ' − etiquetas' : ''} − Deuda
         </div>
       </div>
-      ${seccion('De dónde salen los ingresos', '#6b7b96', d.ingresos, totalIngresos)}
+      ${seccion('De dónde salen los ingresos', colorTema('text3'), d.ingresos, totalIngresos)}
     </div>`;
   }
 
@@ -344,7 +344,7 @@ const DashboardModule = (() => {
             <div style="font-size:11px;color:var(--text2);margin-bottom:4px">📌 Empieza${d.empiezan.length>1?'n':''}: ${d.empiezan.map(x=>x.loan.nombre).join(', ')}</div>
             <div style="font-size:12px;color:var(--red)">Añade <strong>${FinanceMath.eur(totalPerdido)}</strong> de cuotas nuevas.</div>
           </div>` : ''}
-          ${d.terminan.length ? `<div style="background:rgba(46,230,168,0.08);border:1px solid rgba(46,230,168,0.25);border-radius:var(--radius);padding:10px 12px">
+          ${d.terminan.length ? `<div style="background:rgba(var(--accent-rgb),0.08);border:1px solid rgba(var(--accent-rgb),0.25);border-radius:var(--radius);padding:10px 12px">
             <div style="font-size:11px;color:var(--text2);margin-bottom:4px">🏁 Acaba${d.terminan.length>1?'n':''}: ${d.terminan.map(x=>x.loan.nombre).join(', ')}</div>
             <div style="font-size:12px;color:var(--accent)">Libera <strong>${FinanceMath.eur(totalLiberado)}</strong> de cuotas.</div>
           </div>` : ''}
@@ -463,7 +463,7 @@ const DashboardModule = (() => {
     document.querySelectorAll('[data-dash-tab-btn]').forEach(b => {
       const activo = b.getAttribute('data-dash-tab-btn') === tab;
       b.style.background = activo ? 'var(--accent)' : '';
-      b.style.color = activo ? '#04120c' : '';
+      b.style.color = activo ? 'var(--on-accent)' : '';
       b.style.borderColor = activo ? 'var(--accent)' : '';
     });
     requestAnimationFrame(() => Object.values(charts).forEach(c => { try { c.resize(); } catch {} }));
@@ -1084,7 +1084,7 @@ const DashboardModule = (() => {
       </div>
 
       <div class="flex gap-6 mb-14 flex-wrap" data-dash-tabs>
-        ${DASH_TABS.map(([id, label]) => `<button class="btn-secondary btn-sm" data-dash-tab-btn="${id}" onclick="DashboardModule.setDashTab('${id}')" style="${dashTab===id?'background:var(--accent);color:#04120c;border-color:var(--accent)':''}">${label}</button>`).join('')}
+        ${DASH_TABS.map(([id, label]) => `<button class="btn-secondary btn-sm" data-dash-tab-btn="${id}" onclick="DashboardModule.setDashTab('${id}')" style="${dashTab===id?'background:var(--accent);color:var(--on-accent);border-color:var(--accent)':''}">${label}</button>`).join('')}
       </div>
 
       <div data-dash-tab-panel="resumen" style="${dashTab==='resumen'?'':'display:none'}">
@@ -1308,7 +1308,7 @@ const DashboardModule = (() => {
             <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px">Préstamos que finalizan en el periodo</div>
             <div style="display:flex;flex-direction:column;gap:6px">
               ${loansFinEnPeriodo.map(({loan,fechaFin})=>`
-              <div style="display:flex;justify-content:space-between;align-items:center;background:var(--accent-dim);border:1px solid rgba(46,230,168,0.2);border-radius:var(--radius);padding:8px 12px;flex-wrap:wrap;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center;background:var(--accent-dim);border:1px solid rgba(var(--accent-rgb),0.2);border-radius:var(--radius);padding:8px 12px;flex-wrap:wrap;gap:6px">
                 <div style="display:flex;align-items:center;gap:8px">
                   <span style="font-size:16px">🏁</span>
                   <span style="font-family:var(--font-mono);font-size:13px;font-weight:700;color:var(--accent)">${loan.nombre}</span>
@@ -1690,7 +1690,7 @@ const DashboardModule = (() => {
         ? stackedDatasets
         : chartMode === 'lines'
           ? linesDatasets
-          : [{ label:'Saldo estimado', data:saldoXY, borderColor:'#2ee6a8', backgroundColor:'rgba(46,230,168,0.07)',
+          : [{ label:'Saldo estimado', data:saldoXY, borderColor:colorTema('accent'), backgroundColor:rgbaTema('accent-rgb', 0.07),
                fill:true, tension:0, stepped:'after', pointRadius:0, borderWidth:2, pointHitRadius:20, order:5 }]
       ),
     ];
@@ -1764,7 +1764,7 @@ const DashboardModule = (() => {
         data: correcciones.map(e => ({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum, ajuste: e })),
         type: 'scatter', showLine: false,
         backgroundColor: correcciones.map(e => e.delta >= 0 ? '#2ee6a8' : '#ff6b6b'),
-        borderColor: '#0d131d', borderWidth: 1.5, pointRadius: 5, pointHoverRadius: 7, pointStyle: 'rectRot',
+        borderColor: colorTema('ink-800'), borderWidth: 1.5, pointRadius: 5, pointHoverRadius: 7, pointStyle: 'rectRot',
         order: 1,
       });
     }
@@ -1777,7 +1777,7 @@ const DashboardModule = (() => {
       datasets.push({
         label: 'Saldo canónico (sin simulaciones)',
         data: extractoCanonico.map(e => ({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum })),
-        borderColor: 'rgba(46,230,168,0.32)',
+        borderColor: rgbaTema('accent-rgb', 0.32),
         backgroundColor: 'transparent',
         borderWidth: 1.5,
         borderDash: [5,4],
@@ -1843,8 +1843,8 @@ const DashboardModule = (() => {
         datasets.push({
           label: `🏁 ${l.nombre}`,
           data: [{ x: ts, y: rangoHito[0] }, { x: ts, y: rangoHito[1] }],
-          borderColor: 'rgba(46,230,168,0.85)',
-          backgroundColor: ['transparent', 'rgba(46,230,168,0.9)'],
+          borderColor: rgbaTema('accent-rgb', 0.85),
+          backgroundColor: ['transparent', rgbaTema('accent-rgb', 0.9)],
           borderWidth: 1.5,
           borderDash: [4, 3],
           pointRadius: [0, 7],
@@ -1893,11 +1893,11 @@ const DashboardModule = (() => {
         plugins: {
           legend: {
             display: isStacked || chartMode === 'lines' || histDatasets.length > 0 || (extractoSinCorregir != null) || margenDatasets.length>0 || criticoDatasets.length>0 || (extractoCanonico != null) || datasets.some(d=>d.label?.startsWith('🏁')),
-            labels: { color:'#a9b6cc', font:{size:11}, boxWidth:12, filter: i => !['MC p25','MC p10','MC p75','MC p90'].includes(i.text) }
+            labels: { color:colorTema('text2'), font:{size:11}, boxWidth:12, filter: i => !['MC p25','MC p10','MC p75','MC p90'].includes(i.text) }
           },
           tooltip: {
-            backgroundColor: '#111a28', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-            titleColor: '#a9b6cc', bodyColor: '#eef3fb',
+            backgroundColor: colorTema('ink-800'), borderColor: rgbaTema('contrast-rgb', 0.12), borderWidth: 1,
+            titleColor: colorTema('text2'), bodyColor: colorTema('text'),
             filter: item => item.dataset.label !== 'MC p25' && item.dataset.label !== 'MC p10' && item.dataset.label !== 'MC p75' && item.dataset.label !== 'MC p90',
             callbacks: {
               title: items => {
@@ -1947,13 +1947,13 @@ const DashboardModule = (() => {
           x: {
             type: 'time',
             time: { unit: 'month', tooltipFormat: 'dd/MM/yyyy' },
-            ticks: { color: '#6b7b96', maxTicksLimit: 10 },
-            grid: { color: 'rgba(255,255,255,0.07)' }
+            ticks: { color: colorTema('text3'), maxTicksLimit: 10 },
+            grid: { color: rgbaTema('contrast-rgb', 0.07) }
           },
           y: {
             type: escalaLog ? 'logarithmic' : 'linear',
-            ticks: { color: '#6b7b96', callback: _tickY, autoSkip: !escalaLog },
-            grid: { color: ctx => ctx.tick.value === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.07)' }
+            ticks: { color: colorTema('text3'), callback: _tickY, autoSkip: !escalaLog },
+            grid: { color: ctx => ctx.tick.value === 0 ? rgbaTema('contrast-rgb', 0.22) : rgbaTema('contrast-rgb', 0.07) }
           }
         }
       }
@@ -2027,8 +2027,8 @@ const DashboardModule = (() => {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: '#111a28', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-            titleColor: '#a9b6cc', bodyColor: '#eef3fb',
+            backgroundColor: colorTema('ink-800'), borderColor: rgbaTema('contrast-rgb', 0.12), borderWidth: 1,
+            titleColor: colorTema('text2'), bodyColor: colorTema('text'),
             // Un tooltip por vela, no uno por dataset: los dos datasets son la
             // misma vela partida en cuerpo y mecha.
             filter: item => item.datasetIndex === 0,
@@ -2050,10 +2050,10 @@ const DashboardModule = (() => {
           },
         },
         scales: {
-          x: { ticks: { color: '#6b7b96', maxTicksLimit: 14 }, grid: { display: false }, stacked: false },
+          x: { ticks: { color: colorTema('text3'), maxTicksLimit: 14 }, grid: { display: false }, stacked: false },
           y: {
-            ticks: { color: '#6b7b96', callback: v => FinanceMath.eur(v) },
-            grid: { color: c => c.tick.value === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.07)' },
+            ticks: { color: colorTema('text3'), callback: v => FinanceMath.eur(v) },
+            grid: { color: c => c.tick.value === 0 ? rgbaTema('contrast-rgb', 0.22) : rgbaTema('contrast-rgb', 0.07) },
           },
         },
       },
@@ -2090,7 +2090,7 @@ const DashboardModule = (() => {
         options:{
           responsive:true, maintainAspectRatio:false,
           plugins:{
-            legend:{ position:'right', labels:{ color:'#a9b6cc', font:{size:11}, boxWidth:12, padding:8 } },
+            legend:{ position:'right', labels:{ color:colorTema('text2'), font:{size:11}, boxWidth:12, padding:8 } },
             tooltip:{ callbacks:{ label:ctx=>` ${rawLabels[ctx.dataIndex]}: ${FinanceMath.eur(ctx.parsed)}` } }
           }
         }
@@ -2124,13 +2124,13 @@ const DashboardModule = (() => {
         animation:{ duration:550, easing:'easeOutQuad', delay: ctx => ctx.type==='data' ? ctx.dataIndex*100 : 0 },
         plugins:{
           legend:{display:false},
-          tooltip:{ backgroundColor:'#111a28', borderColor:'rgba(255,255,255,0.12)', borderWidth:1, titleColor:'#a9b6cc', bodyColor:'#eef3fb',
+          tooltip:{ backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1, titleColor:colorTema('text2'), bodyColor:colorTema('text'),
             callbacks:{ label:ctx=>`Media: ${FinanceMath.eur(ctx.parsed.x)}/mes` }
           }
         },
         scales:{
-          x:{ ticks:{color:'#6b7b96', callback:v=>FinanceMath.eur(v)}, grid:{color:'rgba(255,255,255,0.07)'} },
-          y:{ ticks:{color:'#a9b6cc'}, grid:{color:'rgba(255,255,255,0.06)'} }
+          x:{ ticks:{color:colorTema('text3'), callback:v=>FinanceMath.eur(v)}, grid:{color:rgbaTema('contrast-rgb', 0.07)} },
+          y:{ ticks:{color:colorTema('text2')}, grid:{color:rgbaTema('contrast-rgb', 0.06)} }
         }
       }
     });
@@ -2226,7 +2226,7 @@ const DashboardModule = (() => {
         datasets: [
           { label:'Ingresos', data:dataIngresos, backgroundColor:'rgba(46,230,168,0.7)', borderWidth:0, borderRadius:2, stack:'ingresos', order:1 },
           ...(dataRend.some(v => Math.abs(v) >= 0.005)
-            ? [{ label:'Intereses y rentabilidad', data:dataRend, backgroundColor:'rgba(46,230,168,0.32)', borderWidth:0, borderRadius:2, stack:'ingresos', order:1 }]
+            ? [{ label:'Intereses y rentabilidad', data:dataRend, backgroundColor:rgbaTema('accent-rgb', 0.32), borderWidth:0, borderRadius:2, stack:'ingresos', order:1 }]
             : []),
           { label:'Cuotas préstamos', data:dataCuotas, backgroundColor:'rgba(168,85,247,0.75)', borderWidth:0, borderRadius:2, stack:'gastos', order:2 },
           { label:'Gastos básicos', data:dataBasicos, backgroundColor:'rgba(77,159,255,0.75)', borderWidth:0, borderRadius:2, stack:'gastos', order:2 },
@@ -2243,10 +2243,10 @@ const DashboardModule = (() => {
         animation:{ duration:550, easing:'easeOutQuad', delay: ctx => ctx.type==='data' ? ctx.dataIndex*100 : 0 },
         interaction:{ mode:'index', intersect:false },
         plugins:{
-          legend:{ labels:{ color:'#a9b6cc', font:{size:11}, boxWidth:12 } },
+          legend:{ labels:{ color:colorTema('text2'), font:{size:11}, boxWidth:12 } },
           tooltip:{
-            backgroundColor:'#111a28', borderColor:'rgba(255,255,255,0.12)', borderWidth:1,
-            titleColor:'#a9b6cc', bodyColor:'#eef3fb',
+            backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1,
+            titleColor:colorTema('text2'), bodyColor:colorTema('text'),
             callbacks:{
               label: ctx => ` ${ctx.dataset.label}: ${FinanceMath.eur(ctx.parsed.y)}`,
               // Lo que se mueve el saldo ese mes: cuadra con la línea de saldo.
@@ -2261,8 +2261,8 @@ const DashboardModule = (() => {
           }
         },
         scales:{
-          x:{ ticks:{color:'#6b7b96', maxTicksLimit:12}, grid:{color:'rgba(255,255,255,0.07)'} },
-          y:{ stacked:true, ticks:{color:'#6b7b96', callback:v=>FinanceMath.eur(v)}, grid:{color:'rgba(255,255,255,0.07)'} }
+          x:{ ticks:{color:colorTema('text3'), maxTicksLimit:12}, grid:{color:rgbaTema('contrast-rgb', 0.07)} },
+          y:{ stacked:true, ticks:{color:colorTema('text3'), callback:v=>FinanceMath.eur(v)}, grid:{color:rgbaTema('contrast-rgb', 0.07)} }
         }
       }
     });
@@ -2310,8 +2310,8 @@ const DashboardModule = (() => {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor:'#111a28', borderColor:'rgba(255,255,255,0.12)', borderWidth:1,
-            titleColor:'#a9b6cc', bodyColor:'#eef3fb',
+            backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1,
+            titleColor:colorTema('text2'), bodyColor:colorTema('text'),
             callbacks: { label: c => { const d=c.chart.data.datasets[0].data; const t=d.reduce((s,x)=>s+x,0); return ` ${c.label}: ${FinanceMath.eur(c.parsed)} (${(c.parsed/(t||c.parsed)*100).toFixed(1)}%)`; } }
           }
         }
@@ -2352,8 +2352,8 @@ const DashboardModule = (() => {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor:'#111a28', borderColor:'rgba(255,255,255,0.12)', borderWidth:1,
-            titleColor:'#a9b6cc', bodyColor:'#eef3fb',
+            backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1,
+            titleColor:colorTema('text2'), bodyColor:colorTema('text'),
             callbacks: { label: c => ` ${c.label}: ${FinanceMath.eur(c.parsed)} (${(c.parsed/(total||1)*100).toFixed(1)}%)` }
           }
         }
@@ -2390,8 +2390,8 @@ const DashboardModule = (() => {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor:'#111a28', borderColor:'rgba(255,255,255,0.12)', borderWidth:1,
-            titleColor:'#a9b6cc', bodyColor:'#eef3fb',
+            backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1,
+            titleColor:colorTema('text2'), bodyColor:colorTema('text'),
             callbacks: { label: c => ` ${c.label}: ${FinanceMath.eur(c.parsed)} (${(c.parsed/(total||1)*100).toFixed(1)}%)` }
           }
         }
@@ -2419,8 +2419,8 @@ const DashboardModule = (() => {
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor:'#111a28', borderColor:'rgba(255,255,255,0.12)', borderWidth:1,
-            titleColor:'#a9b6cc', bodyColor:'#eef3fb',
+            backgroundColor:colorTema('ink-800'), borderColor:rgbaTema('contrast-rgb', 0.12), borderWidth:1,
+            titleColor:colorTema('text2'), bodyColor:colorTema('text'),
             callbacks: { label: c => ` ${c.label}: ${FinanceMath.eur(c.parsed)} (${(c.parsed/(total||1)*100).toFixed(1)}%)` }
           }
         }

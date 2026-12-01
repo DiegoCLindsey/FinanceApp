@@ -66,7 +66,7 @@ export function createLoansFeature(deps: LoansViewDeps): FeatureManifest {
     if (activas.length < 2) return '';
     const boton = (id: string | null, etiqueta: string) =>
       `<button class="btn-secondary btn-sm" data-persona-tab="${id === null ? '' : esc(id)}"
-               style="${personaTabId === id ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : ''}">${esc(etiqueta)}</button>`;
+               style="${personaTabId === id ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : ''}">${esc(etiqueta)}</button>`;
     return `<div class="flex gap-6 mb-8 flex-wrap">
       ${boton(null, 'Todas')}
       ${activas.map((p) => boton(p._id, p.nombre)).join('')}
@@ -175,7 +175,7 @@ export function createLoansFeature(deps: LoansViewDeps): FeatureManifest {
       ${tabsPersonaHtml(personas)}
       ${
         finalizanEsteMes.length > 0
-          ? `<div class="card mb-14" style="padding:12px 16px;background:rgba(46,230,168,0.07);border:1px solid rgba(46,230,168,0.25)">
+          ? `<div class="card mb-14" style="padding:12px 16px;background:rgba(var(--accent-rgb),0.07);border:1px solid rgba(var(--accent-rgb),0.25)">
                <div style="display:flex;gap:10px;align-items:flex-start">
                  <span style="font-size:16px">🎉</span>
                  <div style="font-size:13px;color:var(--text)">

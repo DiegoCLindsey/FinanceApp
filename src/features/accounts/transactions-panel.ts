@@ -163,7 +163,7 @@ function barraPaginado(p: Paginado<unknown>, porPagina: number, nombre: string):
 
 /** Botón de magnitud de la comparativa, con el aspecto de los demás selectores. */
 function botonMagnitud(magnitud: MagnitudComparativa, activa: MagnitudComparativa, etiqueta: string, titulo: string): string {
-  const seleccionado = magnitud === activa ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : '';
+  const seleccionado = magnitud === activa ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : '';
   return `<button class="btn-secondary btn-sm" data-acc-comparativa="${magnitud}" title="${esc(titulo)}" style="${seleccionado}">${esc(etiqueta)}</button>`;
 }
 
@@ -443,9 +443,9 @@ export function renderTransactionsPanel(deps: TransactionsPanelDeps, estado: Est
         <div class="flex justify-between items-center flex-wrap" style="gap:8px;margin-bottom:10px">
           <div class="card-title" style="margin:0">Movimientos reales</div>
           <div class="flex gap-6">
-            <button class="btn-secondary btn-sm" data-acc-vista="mensual" style="${estado.vista === 'mensual' ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : ''}">Mes</button>
-            <button class="btn-secondary btn-sm" data-acc-vista="intervalo" style="${intervalo ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : ''}" title="Elige un rango de fechas concreto, aunque cruce varios meses">Intervalo</button>
-            <button class="btn-secondary btn-sm" data-acc-vista="agrupado" style="${agrupado ? 'background:var(--accent);color:#04120c;border-color:var(--accent)' : ''}" title="Agrupa los gastos que se repiten con el mismo concepto en un periodo, para asignarles la estimación de golpe">Agrupar por concepto</button>
+            <button class="btn-secondary btn-sm" data-acc-vista="mensual" style="${estado.vista === 'mensual' ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : ''}">Mes</button>
+            <button class="btn-secondary btn-sm" data-acc-vista="intervalo" style="${intervalo ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : ''}" title="Elige un rango de fechas concreto, aunque cruce varios meses">Intervalo</button>
+            <button class="btn-secondary btn-sm" data-acc-vista="agrupado" style="${agrupado ? 'background:var(--accent);color:var(--on-accent);border-color:var(--accent)' : ''}" title="Agrupa los gastos que se repiten con el mismo concepto en un periodo, para asignarles la estimación de golpe">Agrupar por concepto</button>
           </div>
         </div>
         <div class="flex gap-8 flex-wrap mb-10" style="align-items:flex-end">
