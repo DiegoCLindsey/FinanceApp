@@ -349,7 +349,9 @@ export function createAccountsFeature(deps: AccountsViewDeps): FeatureManifest {
     if (!acc) return;
     const el = abrirModal(
       'Histórico de saldos',
-      historicoHtml(acc.nombre, accId, historicoDeCuenta(deps.ledger.puntosControl(accId)), acc.saldoInicial || 0, hoy()),
+      historicoHtml(acc.nombre, accId, historicoDeCuenta(deps.ledger.puntosControl(accId)), acc.saldoInicial || 0, hoy(), {
+        semanalActivo: deps.ledger.historicoSemanalActivo(accId),
+      }),
     );
     if (!el) return;
 
@@ -383,6 +385,21 @@ export function createAccountsFeature(deps: AccountsViewDeps): FeatureManifest {
           ? `Histórico con ${n} punto${n !== 1 ? 's' : ''} semanal${n !== 1 ? 'es' : ''}`
           : 'Sin movimientos con los que calcular el histórico',
       );
+      notificar();
+      reabrir();
+    });
+    onClick(el, '[data-hist-quitar-calculados]', (btn) => {
+      const cuentaId = btn.getAttribute('data-hist-quitar-calculados') as string;
+      const n = deps.ledger.eliminarPuntosDerivados(cuentaId);
+      toast(`${n} punto${n !== 1 ? 's' : ''} calculado${n !== 1 ? 's' : ''} quitado${n !== 1 ? 's' : ''}`);
+      notificar();
+      reabrir();
+    });
+    el.querySelector<HTMLInputElement>('[data-hist-semanal-activo]')?.addEventListener('change', (e) => {
+      const input = e.currentTarget as HTMLInputElement;
+      const cuentaId = input.getAttribute('data-hist-semanal-activo') as string;
+      const n = deps.ledger.setHistoricoSemanal(cuentaId, input.checked);
+      toast(input.checked ? `Cálculo semanal activado (${n} punto${n !== 1 ? 's' : ''})` : 'Cálculo semanal desactivado');
       notificar();
       reabrir();
     });

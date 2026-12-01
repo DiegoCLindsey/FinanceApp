@@ -229,6 +229,13 @@ export function createLedger(store: LedgerStoreLike) {
    * Devuelve cuántos puntos semanales ha dejado escritos.
    */
   function generarPuntosSemanales(cuentaId: string): number {
+    // Cálculo desactivado para esta cuenta: se comporta como «sin datos»,
+    // quitando los derivados que hubiera. Así ninguna de las llamadas
+    // automáticas (registrar un punto, importar un extracto…) los resucita.
+    if (!historicoSemanalActivo(cuentaId)) {
+      eliminarPuntosDerivados(cuentaId);
+      return 0;
+    }
     const manuales = anclas(cuentaId);
     const movimientos = store
       .get('transacciones')
@@ -262,8 +269,22 @@ export function createLedger(store: LedgerStoreLike) {
     // ancla manual más reciente hasta esa fecha más los movimientos de después.
     // Todo se calcula ANTES de escribir, así ningún punto recién creado puede
     // colarse como ancla del siguiente.
+    //
+    // Semanas ANTERIORES al primer saldo real: antes se partía de 0 € y se
+    // sumaban los movimientos, así que una cuenta con un saldo conocido de
+    // 3.000 € pero cuyos movimientos importados empezaban antes salía con
+    // semanas en negativo (solo los gastos, sin el dinero que ya había). Ahora
+    // se calcula HACIA ATRÁS desde ese primer saldo real: lo que había entonces
+    // menos lo que se movió entre medias. Solo sin ningún saldo real se parte
+    // de 0, y la vista lo avisa.
+    const primeraAncla = manuales[0];
     const saldoEn = (fecha: ISODate): number => {
       const ancla = manuales.filter((p) => p.fecha <= fecha).pop();
+      if (!ancla && primeraAncla) {
+        return movimientos
+          .filter((t) => t.fecha > fecha && t.fecha <= primeraAncla.fecha)
+          .reduce((s, t) => s - t.importeCts, primeraAncla.saldoCts);
+      }
       return movimientos
         .filter((t) => t.fecha <= fecha && (!ancla || t.fecha > ancla.fecha))
         .reduce((s, t) => s + t.importeCts, ancla?.saldoCts ?? 0);
@@ -302,6 +323,41 @@ export function createLedger(store: LedgerStoreLike) {
       'accounts',
       accounts.map((a) => (a._id === cuentaId ? { ...a, saldoInicial: fromCents(saldoCtsEnPrimera), fechaInicialSaldo: primera } : a)),
     );
+  }
+
+  /** Si la cuenta calcula puntos semanales (por defecto, sí). */
+  function historicoSemanalActivo(cuentaId: string): boolean {
+    return store.get('accounts').find((a) => a._id === cuentaId)?.historicoSemanal !== false;
+  }
+
+  /**
+   * Quita los puntos semanales calculados de una cuenta y deja solo los que
+   * registró el usuario. No desactiva el cálculo: la próxima vez que algo lo
+   * dispare (un saldo real nuevo, una importación, «Recalcular semanal»)
+   * vuelven. Devuelve cuántos se han quitado.
+   */
+  function eliminarPuntosDerivados(cuentaId: string): number {
+    const todos = store.get('puntosControl');
+    const quedan = todos.filter((p) => !(p.cuentaId === cuentaId && p.origen === 'derivado'));
+    const quitados = todos.length - quedan.length;
+    if (quitados > 0) store.set('puntosControl', quedan);
+    sincronizarConLegacy(cuentaId);
+    return quitados;
+  }
+
+  /**
+   * Activa o desactiva el cálculo de puntos semanales de una cuenta. Al
+   * desactivarlo se quitan los que hubiera; al activarlo se recalculan.
+   * Devuelve cuántos puntos semanales quedan.
+   */
+  function setHistoricoSemanal(cuentaId: string, activo: boolean): number {
+    const accounts = store.get('accounts');
+    if (!accounts.some((a) => a._id === cuentaId)) return 0;
+    store.set(
+      'accounts',
+      accounts.map((a) => (a._id === cuentaId ? { ...a, historicoSemanal: activo } : a)),
+    );
+    return generarPuntosSemanales(cuentaId);
   }
 
   /** `generarPuntosSemanales` para varias cuentas (todas, si se omite). */
@@ -449,6 +505,9 @@ export function createLedger(store: LedgerStoreLike) {
     sincronizarHistoricoImportado,
     generarPuntosSemanales,
     generarPuntosSemanalesTodas,
+    historicoSemanalActivo,
+    eliminarPuntosDerivados,
+    setHistoricoSemanal,
     saldoCuenta,
     saldoCuentaCts,
     saldoTotal,

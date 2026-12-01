@@ -29,12 +29,18 @@ export function historicoDeCuenta(puntos: PuntoControl[]): HistoricoVista[] {
     .map((p) => ({ _id: p._id, fecha: p.fecha, saldo: fromCents(p.saldoCts), nota: p.nota, derivado: p.origen === 'derivado' }));
 }
 
+export interface HistoricoOpciones {
+  /** Si la cuenta calcula puntos semanales (`Account.historicoSemanal`). */
+  semanalActivo?: boolean;
+}
+
 export function historicoHtml(
   nombreCuenta: string,
   accId: string,
   historico: HistoricoVista[],
   saldoInicial: number,
   hoy: ISODate,
+  { semanalActivo = true }: HistoricoOpciones = {},
 ): string {
   const filas = historico
     .map(
@@ -51,16 +57,43 @@ export function historicoHtml(
     .join('');
 
   const derivados = historico.filter((h) => h.derivado).length;
+  const manuales = historico.length - derivados;
+
+  // Qué son los puntos calculados y, si no hay ningún saldo real que los
+  // ancle, por qué pueden salir en negativo.
+  const explicacion = !semanalActivo
+    ? 'El cálculo semanal está desactivado: el histórico tiene solo los saldos que registras tú.'
+    : derivados > 0
+      ? `${derivados} de los puntos son <strong>semanales calculados</strong>: el saldo al cierre de cada semana según los movimientos de la cuenta, partiendo de tus saldos reales. El resto los has registrado tú y mandan sobre el saldo.` +
+        (manuales === 0
+          ? ' <span style="color:var(--yellow)">No hay ningún saldo real registrado, así que se calculan partiendo de 0 € y pueden salir en negativo: añade abajo el saldo real de alguna fecha para corregirlos.</span>'
+          : '')
+      : 'Los puntos que registras aquí anclan el saldo. «Recalcular semanal» añade además un punto por semana con lo que dicen los movimientos.';
 
   return `
     <div class="flex justify-between items-center" style="gap:10px;flex-wrap:wrap">
       <div class="card-title" style="margin:0">Histórico — ${esc(nombreCuenta)}</div>
-      <button class="btn-secondary btn-sm" data-hist-semanal="${esc(accId)}"
-        title="Recalcula un punto por semana con el saldo al cierre de cada una, a partir de los movimientos. Si el arranque de la cuenta es posterior al primer movimiento, lo retrasa hasta él para que no tape la curva.">↻ Recalcular semanal</button>
+      <div class="flex gap-8 items-center" style="flex-wrap:wrap">
+        ${
+          semanalActivo
+            ? `<button class="btn-secondary btn-sm" data-hist-semanal="${esc(accId)}"
+          title="Recalcula un punto por semana con el saldo al cierre de cada una, a partir de los movimientos. Si el arranque de la cuenta es posterior al primer movimiento, lo retrasa hasta él para que no tape la curva.">↻ Recalcular semanal</button>`
+            : ''
+        }
+        ${
+          derivados > 0
+            ? `<button class="btn-secondary btn-sm" data-hist-quitar-calculados="${esc(accId)}"
+          title="Quita los ${derivados} puntos semanales calculados y deja solo los saldos que has registrado tú. Volverán a calcularse cuando registres un saldo o importes un extracto, salvo que desactives el cálculo.">🗑 Quitar calculados</button>`
+            : ''
+        }
+        <label class="flex gap-8 items-center text-sm" style="color:var(--text2);cursor:pointer"
+          title="Si lo desactivas, esta cuenta deja de calcular puntos semanales (y se quitan los que haya); el histórico queda solo con tus saldos reales.">
+          <span class="toggle"><input type="checkbox" data-hist-semanal-activo="${esc(accId)}" ${semanalActivo ? 'checked' : ''} aria-label="Calcular puntos semanales"/><span class="toggle-slider"></span></span>
+          Calcular semanales
+        </label>
+      </div>
     </div>
-    <div class="text-sm mt-4 mb-8" style="color:var(--text3)">
-      ${derivados > 0 ? `${derivados} de los puntos son semanales calculados del ledger; el resto los has registrado tú y mandan sobre el saldo.` : 'Los puntos que registras aquí anclan el saldo. «Recalcular semanal» añade además un punto por semana con lo que dicen los movimientos.'}
-    </div>
+    <div class="text-sm mt-4 mb-8" style="color:var(--text3)">${explicacion}</div>
     <div style="max-height:240px;overflow-y:auto;margin-bottom:16px">
       ${historico.length === 0 ? '<div class="text-sm" style="padding:20px;text-align:center;color:var(--text3)">Sin registros.</div>' : filas}
     </div>

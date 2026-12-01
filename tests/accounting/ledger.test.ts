@@ -290,7 +290,9 @@ describe('puntos de control y saldos derivados', () => {
 
     const puntos = ledger.puntosControl('default');
     expect(puntos.map((p) => [p.fecha, p.saldoCts, p.origen ?? 'manual'])).toEqual([
-      ['2026-06-07', 10000, 'derivado'],
+      // Anterior al saldo real: se calcula hacia atrás desde él (500 € el día
+      // 10, más los 30 € gastados el día 9), no sumando desde 0 €.
+      ['2026-06-07', 53000, 'derivado'],
       ['2026-06-10', 50000, 'manual'], // su semana (7-14) no lleva punto derivado
     ]);
     // Y el ancla manual manda en el saldo posterior.
@@ -359,6 +361,74 @@ describe('puntos de control y saldos derivados', () => {
     const cuenta = store.get('accounts').find((a) => a._id === 'default');
     expect(cuenta?.fechaInicialSaldo).toBe('2026-01-01');
     expect(cuenta?.saldoInicial).toBe(4200);
+  });
+
+  it('las semanas anteriores al primer saldo real se calculan hacia atrás desde él, no desde 0 €', () => {
+    const { ledger } = env;
+    // Movimientos importados desde junio, pero el único saldo real que se
+    // conoce es el del día 20: 3.000 €. Partiendo de 0 € las primeras semanas
+    // salían en negativo (solo los gastos, sin el dinero que ya había).
+    ledger.registrar({ fecha: '2026-06-02', cuentaId: 'default', importe: 200, concepto: 'a', tipo: 'gasto' });
+    ledger.registrar({ fecha: '2026-06-09', cuentaId: 'default', importe: 300, concepto: 'b', tipo: 'gasto' });
+    ledger.registrar({ fecha: '2026-06-16', cuentaId: 'default', importe: 1000, concepto: 'c', tipo: 'ingreso' });
+    ledger.registrarPuntoControl('default', '2026-06-20', 3000, 'extracto');
+
+    expect(ledger.puntosControl('default').map((p) => [p.fecha, p.saldoCts, p.origen ?? 'manual'])).toEqual([
+      ['2026-06-07', 230000, 'derivado'], // 3000 − 1000 (ingreso del 16) + 300 (gasto del 9)
+      ['2026-06-14', 200000, 'derivado'], // 3000 − 1000 (ingreso del 16)
+      ['2026-06-20', 300000, 'manual'],
+    ]);
+  });
+
+  it('sin ningún saldo real, la curva sigue partiendo de 0 €', () => {
+    const { ledger } = env;
+    ledger.registrar({ fecha: '2026-06-02', cuentaId: 'default', importe: 200, concepto: 'a', tipo: 'gasto' });
+    ledger.generarPuntosSemanales('default');
+    expect(ledger.puntosControl('default').map((p) => p.saldoCts)).toEqual([-20000]);
+  });
+
+  it('eliminarPuntosDerivados quita solo los calculados y conserva los manuales', () => {
+    const { ledger, store } = env;
+    ledger.registrar({ fecha: '2026-06-02', cuentaId: 'default', importe: 100, concepto: 'a', tipo: 'ingreso' });
+    ledger.registrar({ fecha: '2026-06-23', cuentaId: 'default', importe: 40, concepto: 'b', tipo: 'gasto' });
+    ledger.registrarPuntoControl('default', '2026-06-10', 500, 'extracto');
+    expect(ledger.puntosControl('default').some((p) => p.origen === 'derivado')).toBe(true);
+
+    const quitados = ledger.eliminarPuntosDerivados('default');
+    expect(quitados).toBeGreaterThan(0);
+    expect(ledger.puntosControl('default').map((p) => p.fecha)).toEqual(['2026-06-10']);
+    // El puente con el legacy también se queda solo con el manual.
+    expect(
+      store
+        .get('accounts')
+        .find((a) => a._id === 'default')
+        ?.historicoSaldos.map((h) => h.fecha),
+    ).toEqual(['2026-06-10']);
+    // El cálculo sigue activo: «Recalcular semanal» los devuelve.
+    expect(ledger.generarPuntosSemanales('default')).toBeGreaterThan(0);
+  });
+
+  it('con el cálculo semanal desactivado no se generan puntos, ni siquiera al registrar un saldo', () => {
+    const { ledger, store } = env;
+    ledger.registrar({ fecha: '2026-06-02', cuentaId: 'default', importe: 100, concepto: 'a', tipo: 'ingreso' });
+    ledger.registrar({ fecha: '2026-06-23', cuentaId: 'default', importe: 40, concepto: 'b', tipo: 'gasto' });
+    ledger.generarPuntosSemanales('default');
+    expect(ledger.historicoSemanalActivo('default')).toBe(true);
+
+    // Desactivar quita los que había y lo guarda en la cuenta.
+    expect(ledger.setHistoricoSemanal('default', false)).toBe(0);
+    expect(ledger.historicoSemanalActivo('default')).toBe(false);
+    expect(store.get('accounts').find((a) => a._id === 'default')?.historicoSemanal).toBe(false);
+    expect(ledger.puntosControl('default')).toHaveLength(0);
+
+    // Ninguna llamada automática los resucita.
+    ledger.registrarPuntoControl('default', '2026-06-10', 500);
+    expect(ledger.generarPuntosSemanales('default')).toBe(0);
+    expect(ledger.puntosControl('default').map((p) => p.origen ?? 'manual')).toEqual(['manual']);
+
+    // Al reactivarlo se recalculan.
+    expect(ledger.setHistoricoSemanal('default', true)).toBeGreaterThan(0);
+    expect(ledger.puntosControl('default').some((p) => p.origen === 'derivado')).toBe(true);
   });
 
   it('generarPuntosSemanalesTodas recorre las cuentas con movimientos', () => {

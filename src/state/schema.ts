@@ -139,6 +139,12 @@ export interface Account {
   saldoInicial: number;
   fechaInicialSaldo: ISODate;
   historicoSaldos: PuntoSaldo[];
+  /**
+   * `false` = no calcular puntos semanales del ledger para esta cuenta (ver
+   * `generarPuntosSemanales`): su histórico queda solo con los saldos que
+   * registra el usuario. Ausente = activado.
+   */
+  historicoSemanal?: boolean;
   interes: number;
   periodoCobro?: 'diario' | 'semanal' | 'mensual' | string;
   activo: boolean;
