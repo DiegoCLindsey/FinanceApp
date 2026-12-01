@@ -20,12 +20,26 @@
 // clave suelta de localStorage: la configuración puede ir cifrada y no está
 // hasta después del inicio de sesión, y el estilo hace falta antes del primer
 // pintado (ver el script del <head> de index.html).
+//
+// Modo automático: día entre la salida y la puesta del sol del lugar donde
+// está el dispositivo, noche el resto (core/sol). Sin pedir permisos, el lugar
+// se estima por la zona horaria; la ubicación exacta solo si se pide a mano.
+
+import { esDeDia, horasSol, proximoCambio, ubicacionPorZona, zonaDelDispositivo, type Coordenadas } from '@/core/sol';
 
 export type ModoEstilo = 'noche' | 'dia';
 export interface Estilo {
+  /** Modo elegido a mano. Con `automatico`, lo decide el sol y este no se usa. */
   modo: ModoEstilo;
   /** Tono del acento, en grados (0-359) del círculo cromático. */
   tono: number;
+  /** Día y noche según la salida y la puesta del sol. */
+  automatico?: boolean;
+  /**
+   * Ubicación exacta, si se pidió (redondeada a 0,1°, unos 10 km: para la hora
+   * del sol sobra y no guarda dónde vive nadie). Sin ella, por la zona horaria.
+   */
+  ubicacion?: Coordenadas;
 }
 
 /** El de siempre: noche y menta. Con él se pintan exactamente los colores originales. */
@@ -137,8 +151,115 @@ export function normalizarEstilo(e: Partial<Estilo> | null | undefined): Estilo 
   const modo: ModoEstilo = e?.modo === 'dia' ? 'dia' : 'noche';
   const t = Number(e?.tono);
   const tono = Number.isFinite(t) ? ((Math.round(t) % 360) + 360) % 360 : ESTILO_DEFECTO.tono;
-  return { modo, tono };
+  const out: Estilo = { modo, tono };
+  if (e?.automatico) out.automatico = true;
+  const u = e?.ubicacion;
+  if (u && Number.isFinite(u.lat) && Number.isFinite(u.lon) && Math.abs(u.lat) <= 90 && Math.abs(u.lon) <= 180) {
+    out.ubicacion = { lat: redondearCoord(u.lat), lon: redondearCoord(u.lon) };
+  }
+  return out;
 }
+
+const redondearCoord = (v: number) => Math.round(v * 10) / 10;
+
+// ── Modo automático (sol) ──────────────────────────────────────────────────
+
+/** El lugar con el que se calcula el sol: el guardado, o el de la zona horaria. */
+export function lugarDe(estilo: Estilo): Coordenadas & { exacta: boolean; zona?: string } {
+  if (estilo.ubicacion) return { ...estilo.ubicacion, exacta: true };
+  const { zona, desfaseMin } = zonaDelDispositivo();
+  const aprox = ubicacionPorZona(zona, desfaseMin);
+  return { lat: aprox.lat, lon: aprox.lon, exacta: false, zona };
+}
+
+/** El modo que toca ahora: el elegido, o el que dice el sol si es automático. */
+export function modoEfectivo(estilo: Estilo, ahora: Date = new Date()): ModoEstilo {
+  const e = normalizarEstilo(estilo);
+  if (!e.automatico) return e.modo;
+  return esDeDia(ahora, lugarDe(e)) ? 'dia' : 'noche';
+}
+
+/** El estilo tal cual se pinta ahora (con el modo que toca). */
+export const estiloEfectivo = (estilo: Estilo, ahora: Date = new Date()): Estilo => ({
+  ...normalizarEstilo(estilo),
+  modo: modoEfectivo(estilo, ahora),
+});
+
+const horaCorta = (d: Date) => d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+
+/** «Ahora es de día · el sol se pone a las 17:51», para el editor. */
+export function resumenSol(estilo: Estilo, ahora: Date = new Date()): string {
+  const lugar = lugarDe(estilo);
+  const modo = esDeDia(ahora, lugar) ? 'dia' : 'noche';
+  const siguiente = proximoCambio(ahora, lugar);
+  const cuando = siguiente
+    ? `${modo === 'dia' ? 'el sol se pone' : 'sale el sol'} a las ${horaCorta(siguiente)}`
+    : modo === 'dia'
+      ? 'sol de medianoche: no se pone en días'
+      : 'noche polar: no sale en días';
+  return `Ahora es de ${modo === 'dia' ? 'día' : 'noche'} · ${cuando}`;
+}
+
+/** De dónde sale el lugar, en palabras. */
+export function origenLugar(estilo: Estilo): string {
+  const lugar = lugarDe(estilo);
+  if (lugar.exacta) return 'Según tu ubicación.';
+  return lugar.zona
+    ? `Ubicación aproximada por tu zona horaria (${lugar.zona.replace(/_/g, ' ')}).`
+    : 'Ubicación aproximada por la hora de tu dispositivo.';
+}
+
+/**
+ * Cambia el modo cuando sale o se pone el sol. Programa un aviso para el
+ * próximo cambio y, por si el dispositivo se durmió (los temporizadores no
+ * corren con la pantalla apagada), vuelve a mirar al volver a la app y cada
+ * 10 minutos. `aplicar` debe ser barato si nada cambió.
+ */
+export function vigilarSol(
+  aplicar: () => void,
+  obtener: () => Estilo | null | undefined,
+  win: Window = window,
+): { detener: () => void; reprogramar: () => void } {
+  let temporizador: number | null = null;
+  const programar = () => {
+    if (temporizador) win.clearTimeout(temporizador);
+    temporizador = null;
+    const e = obtener();
+    if (!e?.automatico) return;
+    const siguiente = proximoCambio(new Date(), lugarDe(normalizarEstilo(e)));
+    // setTimeout no admite más de ~24,8 días; de todos modos se revisa cada 10 min.
+    const espera = siguiente ? Math.min(siguiente.getTime() - Date.now() + 1000, 2 ** 31 - 1) : 3_600_000;
+    temporizador = win.setTimeout(
+      () => {
+        aplicar();
+        programar();
+      },
+      Math.max(1000, espera),
+    );
+  };
+  const revisar = () => {
+    aplicar();
+    programar();
+  };
+  const alVolver = () => {
+    if (win.document.visibilityState === 'visible') revisar();
+  };
+  win.document.addEventListener('visibilitychange', alVolver);
+  const intervalo = win.setInterval(revisar, 600_000);
+  programar();
+  return {
+    // Al cambiar el estilo (activar el automático, otra ubicación…).
+    reprogramar: programar,
+    detener: () => {
+      if (temporizador) win.clearTimeout(temporizador);
+      win.clearInterval(intervalo);
+      win.document.removeEventListener('visibilitychange', alVolver);
+    },
+  };
+}
+
+/** Minutos desde medianoche (hora local), para el script del <head>. */
+const minutosDelDia = (d: Date) => d.getHours() * 60 + d.getMinutes();
 
 /** Los colores del acento para un tono y un modo. */
 export function acentoDe({ modo, tono }: Estilo): { acento: string; pareja: string; texto: string; rgb: RGB } {
@@ -250,7 +371,8 @@ export const faviconDataUrl = (estilo: Estilo) => `data:image/svg+xml,${encodeUR
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
 export function aplicarEstilo(estilo: Estilo, doc: Document = document): void {
-  const e = normalizarEstilo(estilo);
+  const guardado = normalizarEstilo(estilo);
+  const e = estiloEfectivo(guardado);
   const vars = variablesDe(e);
   const raiz = doc.documentElement;
   for (const [k, v] of Object.entries(vars)) raiz.style.setProperty(k, v);
@@ -263,7 +385,20 @@ export function aplicarEstilo(estilo: Estilo, doc: Document = document): void {
   try {
     // El espejo para el primer pintado: las variables ya calculadas, para que
     // el script del <head> no tenga que repetir estas cuentas.
-    doc.defaultView?.localStorage.setItem(CLAVE_ESPEJO, JSON.stringify({ estilo: e, vars, favicon }));
+    // Con el automático, también los dos juegos y las horas del sol de hoy: el
+    // script del <head> elige uno según la hora, antes de que cargue nada.
+    let auto: Record<string, unknown> | undefined;
+    if (guardado.automatico) {
+      const h = horasSol(new Date(), lugarDe(guardado));
+      const dia = { ...guardado, modo: 'dia' as const };
+      const noche = { ...guardado, modo: 'noche' as const };
+      auto = {
+        ...(h.tipo === 'normal' ? { salida: minutosDelDia(h.salida), puesta: minutosDelDia(h.puesta) } : { siempre: h.modo }),
+        dia: { vars: variablesDe(dia), favicon: faviconDataUrl(dia) },
+        noche: { vars: variablesDe(noche), favicon: faviconDataUrl(noche) },
+      };
+    }
+    doc.defaultView?.localStorage.setItem(CLAVE_ESPEJO, JSON.stringify({ estilo: e, vars, favicon, auto }));
   } catch {
     /* modo privado o almacenamiento lleno: el estilo se aplica igual */
   }
@@ -339,30 +474,58 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
 
     let borrador = normalizarEstilo(deps.actual());
 
+    /** Mensaje de la ubicación exacta (permiso denegado, sin GPS…), hasta el próximo repintado. */
+    let avisoUbicacion = '';
+
     const pintar = () => {
       const aviso = avisoDeTono(borrador.tono);
+      const auto = !!borrador.automatico;
+      // Lo que se ve en la vista previa y las muestras: el modo que toca ahora.
+      const efectivo = estiloEfectivo(borrador);
       content.innerHTML = `
         <div class="modal-title">Estilo</div>
         <p class="text-sm" style="color:var(--text2);margin:0 0 14px">
           Elige el modo y el color de la aplicación. La vista previa cambia al momento; nada se aplica hasta que guardas.
         </p>
         <div class="form-group">
-          <span class="form-label" id="estilo-modo-etq">Modo</span>
+          <span class="form-label" id="estilo-modo-etq">Modo${auto ? ' · lo decide el sol' : ''}</span>
           <div class="estilo-modos" role="radiogroup" aria-labelledby="estilo-modo-etq">
             ${(['noche', 'dia'] as ModoEstilo[])
               .map(
-                (m) => `<button type="button" class="estilo-modo${borrador.modo === m ? ' activo' : ''}" role="radio"
-                  aria-checked="${borrador.modo === m}" data-estilo-modo="${m}">
+                (m) => `<button type="button" class="estilo-modo${efectivo.modo === m ? ' activo' : ''}" role="radio"
+                  aria-checked="${efectivo.modo === m}" data-estilo-modo="${m}"${auto ? ' disabled aria-disabled="true"' : ''}>
                   <span aria-hidden="true">${m === 'noche' ? '🌙' : '☀️'}</span>${m === 'noche' ? 'Noche' : 'Día'}</button>`,
               )
               .join('')}
+          </div>
+          <div class="form-row mt-8">
+            <label class="form-label" for="estilo-auto">Automático según el sol</label>
+            <label class="toggle"><input type="checkbox" id="estilo-auto"${auto ? ' checked' : ''}/><span class="toggle-slider"></span></label>
+          </div>
+          <div class="estilo-sol text-sm" data-estilo-sol>
+            ${
+              auto
+                ? `<div><strong>${resumenSol(borrador)}</strong></div>
+                   <div style="color:var(--text3)">${origenLugar(borrador)}</div>
+                   <div class="flex gap-8 mt-4 flex-wrap">
+                     ${
+                       borrador.ubicacion
+                         ? `<button type="button" class="btn-secondary btn-sm" data-estilo-quitar-ubicacion
+                              title="Volver a la estimación por la zona horaria y olvidar la ubicación guardada">Olvidar mi ubicación</button>`
+                         : `<button type="button" class="btn-secondary btn-sm" data-estilo-ubicacion
+                              title="Pide permiso al navegador una vez. Se guarda redondeada a unos 10 km.">📍 Usar mi ubicación exacta</button>`
+                     }
+                   </div>
+                   ${avisoUbicacion ? `<div class="mt-4" style="color:var(--yellow)">${avisoUbicacion}</div>` : ''}`
+                : `<span style="color:var(--text3)">Como en los mapas: claro mientras hay sol y oscuro cuando se pone, según dónde estés. Sin permisos: basta con la zona horaria.</span>`
+            }
           </div>
         </div>
         <div class="form-group mt-8">
           <span class="form-label" id="estilo-paleta-etq">Paleta</span>
           <div class="estilo-paletas" role="radiogroup" aria-labelledby="estilo-paleta-etq">
             ${PALETAS.map((p) => {
-              const { acento, pareja } = acentoDe({ modo: borrador.modo, tono: p.tono });
+              const { acento, pareja } = acentoDe({ modo: efectivo.modo, tono: p.tono });
               const activa = borrador.tono === p.tono;
               return `<button type="button" class="estilo-paleta${activa ? ' activa' : ''}" role="radio" aria-checked="${activa}"
                 data-estilo-tono="${p.tono}" title="${p.nombre}" aria-label="${p.nombre}">
@@ -373,12 +536,12 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
         <div class="form-group mt-8">
           <label class="form-label" for="estilo-tono">Tono a medida · <span data-estilo-grados>${borrador.tono}°</span></label>
           <input type="range" id="estilo-tono" class="estilo-tono" min="0" max="359" step="1" value="${borrador.tono}"
-            style="--tono-modo:${borrador.modo === 'dia' ? '32%' : '54%'}"/>
+            style="--tono-modo:${efectivo.modo === 'dia' ? '32%' : '54%'}"/>
           <div class="text-sm mt-4" data-estilo-aviso style="color:var(--yellow);min-height:1.2em">${aviso ?? ''}</div>
         </div>
         <div class="form-group mt-8">
           <span class="form-label">Vista previa</span>
-          <div data-estilo-preview-host>${vistaPreviaHtml(borrador)}</div>
+          <div data-estilo-preview-host>${vistaPreviaHtml(efectivo)}</div>
         </div>
         <div class="flex gap-8 mt-16" style="justify-content:space-between;flex-wrap:wrap">
           <button type="button" class="btn-secondary" data-estilo-restablecer title="Noche y menta, el estilo original">Restablecer</button>
@@ -392,7 +555,7 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
     /** Solo la vista previa y lo que depende del tono: repintar todo perdería el arrastre del deslizador. */
     const refrescarPreview = () => {
       const host = content.querySelector('[data-estilo-preview-host]');
-      if (host) host.innerHTML = vistaPreviaHtml(borrador);
+      if (host) host.innerHTML = vistaPreviaHtml(estiloEfectivo(borrador));
       const grados = content.querySelector('[data-estilo-grados]');
       if (grados) grados.textContent = `${borrador.tono}°`;
       const aviso = content.querySelector('[data-estilo-aviso]');
@@ -411,7 +574,15 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
       const modo = t.closest<HTMLElement>('[data-estilo-modo]');
       const tono = t.closest<HTMLElement>('[data-estilo-tono]');
       if (modo) {
+        if (borrador.automatico) return;
         borrador = { ...borrador, modo: modo.dataset.estiloModo as ModoEstilo };
+        pintar();
+      } else if (t.closest('[data-estilo-ubicacion]')) {
+        pedirUbicacion();
+      } else if (t.closest('[data-estilo-quitar-ubicacion]')) {
+        const { ubicacion: _olvidada, ...resto } = borrador;
+        borrador = resto;
+        avisoUbicacion = '';
         pintar();
       } else if (tono) {
         borrador = { ...borrador, tono: Number(tono.dataset.estiloTono) };
@@ -424,11 +595,42 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
       } else if (t.closest('[data-estilo-cancelar]')) {
         cerrar();
       } else if (t.closest('[data-estilo-guardar]')) {
-        deps.guardar(borrador);
-        aplicarEstilo(borrador, doc);
+        const final = normalizarEstilo(borrador);
+        deps.guardar(final);
+        aplicarEstilo(final, doc);
         cerrar();
       }
     });
+    content.addEventListener('change', (ev) => {
+      const t = ev.target as HTMLInputElement;
+      if (t.id !== 'estilo-auto') return;
+      borrador = t.checked ? { ...borrador, automatico: true } : (({ automatico: _a, ...resto }) => resto)(borrador);
+      avisoUbicacion = '';
+      pintar();
+    });
+
+    /** Ubicación exacta: solo al pulsar el botón, nunca sin preguntar. */
+    function pedirUbicacion(): void {
+      const geo = doc.defaultView?.navigator.geolocation;
+      if (!geo) {
+        avisoUbicacion = 'Este navegador no da la ubicación: se sigue usando la aproximada.';
+        pintar();
+        return;
+      }
+      geo.getCurrentPosition(
+        (pos) => {
+          borrador = normalizarEstilo({ ...borrador, ubicacion: { lat: pos.coords.latitude, lon: pos.coords.longitude } });
+          avisoUbicacion = '';
+          pintar();
+        },
+        () => {
+          avisoUbicacion = 'No se ha podido obtener la ubicación (¿permiso denegado?): se sigue usando la aproximada.';
+          pintar();
+        },
+        { enableHighAccuracy: false, timeout: 15_000, maximumAge: 3_600_000 },
+      );
+    }
+
     content.addEventListener('input', (ev) => {
       const t = ev.target as HTMLInputElement;
       if (t.id !== 'estilo-tono') return;

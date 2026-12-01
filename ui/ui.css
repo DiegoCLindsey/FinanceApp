@@ -263,3 +263,6 @@ details[open] .form-advanced-summary::before { transform: rotate(90deg); }
 .estilo-preview-card { margin: 0; padding: 12px; }
 .estilo-preview-cifra { font-size: 20px; font-weight: 700; color: var(--text); margin-top: 2px; }
 .estilo-preview-linea { display: block; width: 100%; height: 34px; margin: 4px 0 8px; }
+
+.estilo-sol { margin-top: 6px; line-height: 1.5; color: var(--text2); }
+.estilo-modo:disabled { cursor: default; opacity: 0.75; }

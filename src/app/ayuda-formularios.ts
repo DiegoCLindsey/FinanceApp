@@ -247,6 +247,11 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
     pasos: [
       ventana('Estilo', 'El aspecto de la aplicación. Se guarda en tu configuración y se aplica en todas las pantallas.'),
       zona('[data-estilo-modo]', 'Modo', 'Noche: fondo oscuro, el de siempre. Día: fondo claro, mejor con mucha luz.', '.estilo-modos'),
+      campo(
+        'estilo-auto',
+        'Automático según el sol',
+        'Cambia solo a día cuando sale el sol y a noche cuando se pone, como los mapas. El lugar se estima por la zona horaria; con «Usar mi ubicación exacta» se afina.',
+      ),
       zona(
         '[data-estilo-tono]',
         'Paleta',

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Editor de estilo: modo día/noche y paleta por rotación de tono.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   ESTILO_DEFECTO,
   PALETAS,
@@ -11,6 +11,8 @@ import {
   contraste,
   faviconSvg,
   instalarEditorEstilo,
+  modoEfectivo,
+  vigilarSol,
   normalizarEstilo,
   variablesDe,
   type Estilo,
@@ -200,6 +202,137 @@ describe('editor de estilo', () => {
     q('[data-estilo-modo="dia"]').click();
     q('[data-estilo-tono="288"]').click();
     q('[data-estilo-restablecer]').click();
+    q('[data-estilo-guardar]').click();
+    expect(guardado).toEqual(ESTILO_DEFECTO);
+  });
+});
+
+describe('modo automático según el sol', () => {
+  const MADRID = { lat: 40.4, lon: -3.7 };
+  afterEach(() => vi.useRealTimers());
+
+  it('el modo efectivo sigue al sol, y sin automático manda el elegido', () => {
+    const auto: Estilo = { modo: 'noche', tono: 160, automatico: true, ubicacion: MADRID };
+    expect(modoEfectivo(auto, new Date('2026-03-10T12:00:00Z'))).toBe('dia');
+    expect(modoEfectivo(auto, new Date('2026-03-10T23:00:00Z'))).toBe('noche');
+    expect(modoEfectivo({ modo: 'dia', tono: 160 }, new Date('2026-03-10T23:00:00Z'))).toBe('dia');
+  });
+
+  it('la ubicación se guarda redondeada a 0,1° y se descarta si no es válida', () => {
+    expect(normalizarEstilo({ modo: 'noche', tono: 1, automatico: true, ubicacion: { lat: 40.41678, lon: -3.70379 } }).ubicacion).toEqual(
+      MADRID,
+    );
+    expect(normalizarEstilo({ modo: 'noche', tono: 1, ubicacion: { lat: 999, lon: 0 } }).ubicacion).toBeUndefined();
+    // Sin automático ni ubicación, el estilo queda como antes (sin campos de más)
+    expect(normalizarEstilo({ modo: 'dia', tono: 10 })).toEqual({ modo: 'dia', tono: 10 });
+  });
+
+  it('aplicado, pinta el modo que toca y deja en el espejo los dos juegos y las horas del sol', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-10T23:00:00Z'));
+    document.documentElement.removeAttribute('style');
+    localStorage.clear();
+    aplicarEstilo({ modo: 'dia', tono: 208, automatico: true, ubicacion: MADRID });
+    expect(document.documentElement.dataset.tema).toBe('noche');
+    const espejo = JSON.parse(localStorage.getItem(CLAVE_ESPEJO) as string);
+    expect(espejo.auto.salida).toBeGreaterThan(5 * 60);
+    expect(espejo.auto.puesta).toBeGreaterThan(espejo.auto.salida);
+    expect(espejo.auto.dia.vars['--ink-900']).toBe('#f3f6fa');
+    expect(espejo.auto.noche.vars['--ink-900']).toBe('#070b12');
+  });
+
+  it('el vigilante cambia el modo al ponerse el sol, sin esperar a nada más', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-10T17:00:00Z')); // en Madrid el sol se pone hacia las 18:15 UTC
+    let llamadas = 0;
+    const sol = vigilarSol(
+      () => llamadas++,
+      () => ({ modo: 'noche', tono: 160, automatico: true, ubicacion: MADRID }),
+    );
+    vi.advanceTimersByTime(60 * 60_000); // 18:00: aún de día
+    const antes = llamadas;
+    vi.advanceTimersByTime(30 * 60_000); // 18:30: ya se ha puesto
+    expect(llamadas).toBeGreaterThan(antes);
+    sol.detener();
+  });
+
+  it('sin automático, el vigilante no programa nada', () => {
+    vi.useFakeTimers();
+    let llamadas = 0;
+    const sol = vigilarSol(
+      () => llamadas++,
+      () => ({ modo: 'noche', tono: 160 }),
+    );
+    vi.advanceTimersByTime(9 * 60_000);
+    expect(llamadas).toBe(0);
+    sol.detener();
+  });
+});
+
+describe('editor de estilo: automático', () => {
+  let guardado: Estilo | null;
+  beforeEach(() => {
+    document.documentElement.removeAttribute('style');
+    document.body.innerHTML = `
+      <nav id="sidebar"><div class="sidebar-footer"><button id="btn-data-mgmt">Administrar datos</button></div></nav>
+      <div id="modal-overlay" class="hidden"><div id="modal-box"><div id="modal-content"></div></div></div>`;
+    guardado = null;
+    instalarEditorEstilo({ actual: () => ESTILO_DEFECTO, guardar: (e) => (guardado = e) }).abrir();
+  });
+  const q = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector(s) as T;
+  const activarAuto = () => {
+    const t = q<HTMLInputElement>('#estilo-auto');
+    t.checked = true;
+    t.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it('al activarlo bloquea los botones de modo, dice si es de día o de noche y de dónde sale el lugar', () => {
+    activarAuto();
+    expect(q<HTMLButtonElement>('[data-estilo-modo="dia"]').disabled).toBe(true);
+    expect(q('[data-estilo-sol]').textContent).toMatch(/Ahora es de (día|noche)/);
+    expect(q('[data-estilo-sol]').textContent).toMatch(/aproximada/);
+    q('[data-estilo-guardar]').click();
+    expect(guardado?.automatico).toBe(true);
+    expect(guardado?.ubicacion).toBeUndefined();
+  });
+
+  it('«Usar mi ubicación exacta» solo pide permiso al pulsarlo, y la guarda redondeada', () => {
+    let pedidas = 0;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (ok: PositionCallback) => {
+          pedidas++;
+          ok({ coords: { latitude: 37.38912, longitude: -5.98448 } } as GeolocationPosition);
+        },
+      },
+    });
+    activarAuto();
+    expect(pedidas).toBe(0);
+    q('[data-estilo-ubicacion]').click();
+    expect(pedidas).toBe(1);
+    expect(q('[data-estilo-sol]').textContent).toMatch(/Según tu ubicación/);
+    q('[data-estilo-guardar]').click();
+    expect(guardado?.ubicacion).toEqual({ lat: 37.4, lon: -6 });
+  });
+
+  it('si se deniega el permiso, lo dice y sigue con la aproximada', () => {
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: { getCurrentPosition: (_ok: PositionCallback, err: PositionErrorCallback) => err({ code: 1 } as GeolocationPositionError) },
+    });
+    activarAuto();
+    q('[data-estilo-ubicacion]').click();
+    expect(q('[data-estilo-sol]').textContent).toMatch(/permiso/);
+    expect(q('[data-estilo-sol]').textContent).toMatch(/aproximada/);
+  });
+
+  it('se puede desactivar: vuelve el modo elegido a mano', () => {
+    activarAuto();
+    const t = q<HTMLInputElement>('#estilo-auto');
+    t.checked = false;
+    t.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(q<HTMLButtonElement>('[data-estilo-modo="dia"]').disabled).toBe(false);
     q('[data-estilo-guardar]').click();
     expect(guardado).toEqual(ESTILO_DEFECTO);
   });

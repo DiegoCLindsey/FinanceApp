@@ -57,7 +57,7 @@ import { createGating } from './ui/gating';
 import { instalarDeshacer } from './ui/deshacer';
 import { instalarBuscador } from './ui/buscador';
 import { instalarTours } from './ui/tour';
-import { aplicarEstilo, instalarEditorEstilo, normalizarEstilo, type Estilo } from './ui/tema';
+import { aplicarEstilo, instalarEditorEstilo, modoEfectivo, normalizarEstilo, vigilarSol, type Estilo } from './ui/tema';
 import { TOURS } from './app/tours';
 import { AYUDAS_FORMULARIO, AYUDA_FORMULARIO_GENERICA } from './app/ayuda-formularios';
 import { instalarCamposFecha } from './ui/campos-fecha';
@@ -402,7 +402,9 @@ function bootstrap(): FinanceAppNamespace {
     const guardado = store.get('config').estilo;
     if (!guardado || typeof document === 'undefined') return;
     const e = normalizarEstilo(guardado);
-    const clave = `${e.modo}:${e.tono}`;
+    // Con el automático, la clave lleva el modo que toca ahora: al salir o
+    // ponerse el sol cambia, y eso es lo que hace repintar.
+    const clave = `${modoEfectivo(e)}:${e.tono}:${e.automatico ? 'auto' : ''}:${e.ubicacion?.lat ?? ''},${e.ubicacion?.lon ?? ''}`;
     if (clave === estiloAplicado) return;
     estiloAplicado = clave;
     aplicarEstilo(e);
@@ -410,8 +412,12 @@ function bootstrap(): FinanceAppNamespace {
     (globalThis as { Router?: { rerender?: () => void } }).Router?.rerender?.();
   };
   aplicarEstiloSiCambia();
+  // Modo automático: cambia solo al salir y ponerse el sol.
+  const sol = typeof window !== 'undefined' ? vigilarSol(aplicarEstiloSiCambia, () => store.get('config').estilo) : null;
   store.subscribe((clave) => {
-    if (clave === 'config') aplicarEstiloSiCambia();
+    if (clave !== 'config') return;
+    aplicarEstiloSiCambia();
+    sol?.reprogramar();
   });
   let editorEstiloMontado: ReturnType<typeof instalarEditorEstilo> | null = null;
   const editorEstilo = () =>
