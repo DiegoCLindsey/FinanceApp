@@ -25,6 +25,8 @@ export interface FeatureManifest {
   seccion?: number;
   /** SVG del icono (contenido interno de <svg viewBox="0 0 24 24">). */
   iconoPath?: string;
+  /** Emoji como icono del sidebar. Si se indica, manda sobre `iconoPath`. */
+  iconoEmoji?: string;
   /** Pinta la vista dentro del contenedor. Se llama en cada navegación. */
   mount(container: HTMLElement): void;
   /** Limpieza opcional al salir de la vista. */
@@ -67,7 +69,12 @@ export function createFeatureRegistry({ document: doc = document, isEnabled }: F
     const btn = doc.createElement('button');
     btn.className = 'nav-btn';
     btn.dataset.view = m.route;
-    btn.innerHTML = `${m.iconoPath ? `<svg viewBox="0 0 24 24"><path d="${m.iconoPath}"/></svg>` : ''}<span>${m.nombre}</span>`;
+    const icono = m.iconoEmoji
+      ? `<span class="nav-emoji" aria-hidden="true">${m.iconoEmoji}</span>`
+      : m.iconoPath
+        ? `<svg viewBox="0 0 24 24"><path d="${m.iconoPath}"/></svg>`
+        : '';
+    btn.innerHTML = `${icono}<span>${m.nombre}</span>`;
     seccion.appendChild(btn);
     // El router legacy cablea los clicks al iniciar; para los botones añadidos
     // después hace falta hacerlo aquí.

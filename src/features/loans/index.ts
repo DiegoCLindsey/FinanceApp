@@ -444,6 +444,7 @@ export function createLoansFeature(deps: LoansViewDeps): FeatureManifest {
     flagId: 'loans',
     seccion: 1, // "Mi dinero"
     iconoPath: ICONO,
+    iconoEmoji: '🏦',
     mount(container: HTMLElement) {
       const refrescar = (abrir: string[] = []) => {
         for (const id of abrir) abiertas.add(id);

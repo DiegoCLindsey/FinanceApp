@@ -330,6 +330,7 @@ export function createSalariesFeature(deps: SalariesViewDeps): FeatureManifest {
     flagId: 'nominas',
     seccion: 1, // "Mi dinero"
     iconoPath: ICONO,
+    iconoEmoji: '🤑',
     mount(container: HTMLElement) {
       const refrescar = () => render(container);
       tramosModal ??= createTramosModal({

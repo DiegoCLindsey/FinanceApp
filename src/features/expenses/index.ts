@@ -532,6 +532,7 @@ export function createExpensesFeature(deps: ExpensesViewDeps): FeatureManifest {
     flagId: 'expenses',
     seccion: 1, // "Mi dinero"
     iconoPath: ICONO,
+    iconoEmoji: '💸',
     mount(container: HTMLElement) {
       const refrescar = () => render(container);
       render(container);
