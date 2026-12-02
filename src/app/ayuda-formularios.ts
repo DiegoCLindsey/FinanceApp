@@ -268,6 +268,25 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
     ],
   },
   {
+    si: '#tr-origen',
+    pasos: [
+      ventana(
+        'Trasladar a otra cuenta',
+        'Para cuando cambias de banco o de cuenta principal: los cobros y cargos de una cuenta pasan a otra desde una fecha. Lo anterior se queda en la cuenta vieja.',
+      ),
+      campo('tr-origen', 'Desde la cuenta', 'La cuenta donde se cobraban hasta ahora.'),
+      campo('tr-destino', 'A la cuenta', 'La cuenta donde se cobran a partir de ahora.'),
+      campo(
+        'tr-fecha',
+        'A partir del',
+        'Desde cuándo. Los gastos que siguen vivos se parten: hasta el día anterior en la vieja, y desde aquí en la nueva, con el mismo día de cobro.',
+      ),
+      campo('tr-principal', 'Cuenta principal', 'Marca la nueva como principal: la que se propone por defecto al crear cosas.'),
+      campo('tr-desactivar', 'Desactivar la vieja', 'Si la has cerrado: deja de contar en la previsión sin perder su historial.'),
+      zona('[data-trasladar]', 'Trasladar', 'Aplica los cambios de la lista. Nóminas y préstamos solo cambian de cuenta.'),
+    ],
+  },
+  {
     si: '#persona-nuevo-nombre',
     pasos: [
       ventana('Personas', 'Las personas con las que compartes gastos, préstamos o nóminas, para repartirlos entre ellas.'),

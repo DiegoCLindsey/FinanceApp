@@ -320,6 +320,7 @@ export function renderAccountCard(acc: Account, ctx: CardCtx): string {
       </div>
       <div class="flex gap-8">
         ${!principal ? `<button class="btn-icon" data-principal-acc="${esc(acc._id)}" title="Marcar como cuenta principal" style="font-size:14px">★</button>` : ''}
+        <button class="btn-icon" data-trasladar-acc="${esc(acc._id)}" title="Trasladar a otra cuenta: los cobros y cargos de esta cuenta pasan a otra desde una fecha" style="font-size:14px">⇄</button>
         <button class="btn-icon" data-hist-acc="${esc(acc._id)}" title="Histórico de saldos"><svg viewBox="0 0 24 24"><path d="${ICONO_HISTORICO}"/></svg></button>
         <button class="btn-icon" data-editar-acc="${esc(acc._id)}" title="Editar"><svg viewBox="0 0 24 24"><path d="${ICONO_EDITAR}"/></svg></button>
         <button class="btn-danger" data-borrar-acc="${esc(acc._id)}">✕</button>

@@ -46,6 +46,7 @@ import { carteraFiscalHtml, renderAccountCard, FLUJOS_VACIOS, type CardCtx, type
 import { construirCuenta, formularioCuenta, wireFormularioCuenta } from './form';
 import { historicoDeCuenta, historicoHtml } from './historico';
 import { createTramosGananciasModal } from './tramos-ganancias';
+import { aplicarTraslado, cuentasTrasladables, planTraslado, type CambioTraslado } from './traslado';
 import { pestanasCuentasHtml, type PestanaCuentas } from './tabs';
 import { estadoPanelInicial, renderTransactionsPanel, wireTransactionsPanel, type EstadoPanel } from './transactions-panel';
 import { renderPrecisionPanel, wirePrecisionPanel } from './precision-panel';
@@ -62,6 +63,9 @@ export interface AccountsStoreLike {
   get(key: 'tramosGananciasCapitalHistorico'): TablaFiscalAnual[];
   get(key: 'config'): AppConfig;
   set(key: 'accounts', value: Account[]): void;
+  set(key: 'expenses', value: Expense[]): void;
+  set(key: 'nominas', value: Nomina[]): void;
+  set(key: 'loans', value: Loan[]): void;
   set(key: 'tramosGananciasCapitalHistorico', value: TablaFiscalAnual[]): void;
   patchConfig(patch: Partial<AppConfig>): void;
   addItem(col: 'accounts', item: Omit<Account, '_id'> & { _id?: string }): Account;
@@ -344,6 +348,133 @@ export function createAccountsFeature(deps: AccountsViewDeps): FeatureManifest {
     return acc.saldo ?? null;
   }
 
+  /**
+   * «Trasladar a otra cuenta»: los gastos, ingresos, nóminas y préstamos de
+   * una cuenta pasan a otra desde una fecha (cambio de banco o de cuenta
+   * principal). Ver las reglas en ./traslado. `intro` explica por qué se abre
+   * cuando lo hace sola (al marcar otra cuenta como principal).
+   */
+  function abrirTraslado(origenPre: string | null, destinoPre: string | null, refrescar: () => void, intro = ''): void {
+    const cuentas = cuentasTrasladables(deps.store.get('accounts'));
+    if (cuentas.length < 2) {
+      toast('Hace falta al menos otra cuenta activa a la que trasladar', 'err');
+      return;
+    }
+    let origen = origenPre && cuentas.some((a) => a._id === origenPre) ? origenPre : cuentas[0]._id;
+    let destino =
+      destinoPre && destinoPre !== origen && cuentas.some((a) => a._id === destinoPre)
+        ? destinoPre
+        : (cuentas.find((a) => a._id !== origen) as Account)._id;
+    let fecha = hoy();
+    let hacerPrincipal = !!cuentas.find((a) => a._id === origen)?.esCuentaPrincipal;
+    let desactivarOrigen = false;
+    const datos = () => ({ expenses: deps.store.get('expenses'), nominas: deps.store.get('nominas'), loans: deps.store.get('loans') });
+    const nombre = (id: string) => cuentas.find((a) => a._id === id)?.nombre ?? id;
+    const opciones = (sel: string) =>
+      cuentas.map((a) => `<option value="${esc(a._id)}"${a._id === sel ? ' selected' : ''}>${esc(a.nombre)}</option>`).join('');
+    const ETIQUETA: Record<CambioTraslado['coleccion'], string> = { expenses: 'Gasto/ingreso', nominas: 'Nómina', loans: 'Préstamo' };
+
+    const el = abrirModal('Trasladar a otra cuenta', '<div data-traslado></div>');
+    if (!el) return;
+    const caja = el.querySelector('[data-traslado]') as HTMLElement;
+
+    const pintar = () => {
+      const cambios = origen === destino ? [] : planTraslado(datos(), origen, fecha);
+      const filas = cambios
+        .map(
+          (c) => `<div class="flex gap-8 items-center" style="padding:6px 0;border-bottom:1px solid var(--border)">
+            <span class="badge" style="min-width:92px;text-align:center">${ETIQUETA[c.coleccion]}</span>
+            <span style="flex:1">${esc(c.nombre)}${c.campo === 'cuentaDestino' ? ' <span class="text-sm" style="color:var(--text3)">(destino de la transferencia)</span>' : ''}</span>
+            <span class="text-sm" style="color:var(--text3)">${c.accion === 'partir' ? 'sigue en la nueva desde la fecha' : 'cambia de cuenta'}</span>
+          </div>`,
+        )
+        .join('');
+      caja.innerHTML = `
+        ${intro ? `<div class="auth-hint mb-12">${esc(intro)}</div>` : ''}
+        <p class="text-sm" style="color:var(--text2);margin:0 0 12px">
+          Para cuando cambias de banco o de cuenta principal: lo que se cobraba en una cuenta pasa a la otra desde una fecha.
+          Lo anterior se queda donde estaba.
+        </p>
+        <div class="grid-3">
+          <div class="form-group"><label class="form-label" for="tr-origen">Desde la cuenta</label>
+            <select class="form-select" id="tr-origen">${opciones(origen)}</select></div>
+          <div class="form-group"><label class="form-label" for="tr-destino">A la cuenta</label>
+            <select class="form-select" id="tr-destino">${opciones(destino)}</select></div>
+          <div class="form-group"><label class="form-label" for="tr-fecha">A partir del</label>
+            <input class="form-input" type="date" id="tr-fecha" value="${esc(fecha)}"/></div>
+        </div>
+        ${
+          // Si el destino ya es la principal (por ejemplo, se acaba de marcar
+          // con la ★), no hay nada que elegir.
+          deps.store.get('accounts').find((a) => a._id === destino)?.esCuentaPrincipal
+            ? ''
+            : `<div class="form-row mt-8">
+          <label class="toggle"><input type="checkbox" id="tr-principal"${hacerPrincipal ? ' checked' : ''}/><span class="toggle-slider"></span></label>
+          <label class="form-label" for="tr-principal" style="margin:0">Hacer principal «${esc(nombre(destino))}»</label>
+        </div>`
+        }
+        <div class="form-row mt-8">
+          <label class="toggle"><input type="checkbox" id="tr-desactivar"${desactivarOrigen ? ' checked' : ''}/><span class="toggle-slider"></span></label>
+          <label class="form-label" for="tr-desactivar" style="margin:0">Desactivar «${esc(nombre(origen))}» (la has cerrado)</label>
+        </div>
+        <div class="card-title mt-12">${
+          origen === destino
+            ? 'Elige dos cuentas distintas'
+            : cambios.length
+              ? `Se trasladan ${cambios.length}`
+              : 'No hay nada que trasladar'
+        }</div>
+        <div style="max-height:220px;overflow-y:auto">${filas || `<div class="text-sm" style="color:var(--text3);padding:8px 0">${origen === destino ? '' : `«${esc(nombre(origen))}» no tiene gastos, nóminas ni préstamos vivos a partir de esa fecha.`}</div>`}</div>
+        <div class="text-sm mt-8" style="color:var(--text3)">
+          El saldo que quede en «${esc(nombre(origen))}» no se mueve: si lo pasaste a la otra, añade una transferencia en Gastos e Ingresos.
+        </div>
+        <div class="flex gap-8 mt-16" style="justify-content:flex-end">
+          <button class="btn-secondary" data-cancelar>Cancelar</button>
+          <button class="btn-primary" data-trasladar ${origen === destino || (!cambios.length && !hacerPrincipal && !desactivarOrigen) ? 'disabled' : ''}>Trasladar</button>
+        </div>`;
+    };
+
+    caja.addEventListener('change', (ev) => {
+      const t = ev.target as HTMLInputElement;
+      if (t.id === 'tr-origen') origen = t.value;
+      else if (t.id === 'tr-destino') destino = t.value;
+      else if (t.id === 'tr-fecha') fecha = t.value || hoy();
+      else if (t.id === 'tr-principal') hacerPrincipal = t.checked;
+      else if (t.id === 'tr-desactivar') desactivarOrigen = t.checked;
+      pintar();
+    });
+    onClick(caja, '[data-trasladar]', () => {
+      if (origen === destino) return;
+      const d = datos();
+      const cambios = planTraslado(d, origen, fecha);
+      const nuevo = aplicarTraslado(
+        d,
+        cambios,
+        destino,
+        fecha,
+        () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+      );
+      deps.store.set('expenses', nuevo.expenses);
+      deps.store.set('nominas', nuevo.nominas);
+      deps.store.set('loans', nuevo.loans);
+      if (hacerPrincipal || desactivarOrigen) {
+        deps.store.set(
+          'accounts',
+          deps.store.get('accounts').map((a) => ({
+            ...a,
+            ...(hacerPrincipal ? { esCuentaPrincipal: a._id === destino } : {}),
+            ...(desactivarOrigen && a._id === origen ? { activo: false, esCuentaPrincipal: false } : {}),
+          })),
+        );
+      }
+      toast(`${cambios.length} traslado${cambios.length !== 1 ? 's' : ''} a «${nombre(destino)}» desde el ${fecha}`);
+      notificar();
+      cerrarModal();
+      refrescar();
+    });
+    pintar();
+  }
+
   function abrirHistorico(accId: string, refrescar: () => void): void {
     const acc = deps.store.get('accounts').find((a) => a._id === accId);
     if (!acc) return;
@@ -450,6 +581,7 @@ export function createAccountsFeature(deps: AccountsViewDeps): FeatureManifest {
 
     onClick(container, '[data-principal-acc]', (el) => {
       const id = el.getAttribute('data-principal-acc') as string;
+      const anterior = deps.store.get('accounts').find((a) => a.esCuentaPrincipal && a._id !== id);
       deps.store.set(
         'accounts',
         deps.store.get('accounts').map((a) => ({ ...a, esCuentaPrincipal: a._id === id })),
@@ -457,7 +589,25 @@ export function createAccountsFeature(deps: AccountsViewDeps): FeatureManifest {
       toast('Cuenta marcada como principal');
       notificar();
       refrescar();
+      // Cambiar la principal no mueve los cobros: si la anterior tiene cosas
+      // vivas, se ofrece trasladarlas (se puede cancelar sin más).
+      if (
+        anterior &&
+        planTraslado(
+          { expenses: deps.store.get('expenses'), nominas: deps.store.get('nominas'), loans: deps.store.get('loans') },
+          anterior._id,
+          hoy(),
+        ).length > 0
+      ) {
+        abrirTraslado(
+          anterior._id,
+          id,
+          refrescar,
+          `Has cambiado la cuenta principal. Eso solo decide la cuenta que se propone por defecto: lo que se cobraba en «${anterior.nombre}» sigue allí. ¿Lo pasas a la nueva?`,
+        );
+      }
     });
+    onClick(container, '[data-trasladar-acc]', (el) => abrirTraslado(el.getAttribute('data-trasladar-acc'), null, refrescar));
 
     onClick(container, '[data-borrar-acc]', (el) => {
       const id = el.getAttribute('data-borrar-acc') as string;

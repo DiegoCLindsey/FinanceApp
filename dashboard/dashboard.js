@@ -1631,17 +1631,13 @@ const DashboardModule = (() => {
     // Convert extracto to {x: timestamp, y: saldo} for time axis (summed total)
     const saldoXY = _ultimoPorDia(extracto.map(e=>({ x: new Date(e.fecha+'T00:00:00').getTime(), y: e.saldoAcum })));
 
-    // Per-account running saldos using ev.delta (correctly signed: + ingreso, - gasto).
-    // Computed inline to avoid the cuantia sign-convention bug in saldosPorCuentaEnExtracto.
+    // Saldo de cada cuenta en cada evento, con las mismas reglas que la línea
+    // total (ancla en el saldo real y, si está activo, corregido con el saldo
+    // real cada mes): FinanceMath.saldosPorCuentaAnclados.
     const ACC_COLORS = ['#2ee6a8','#a855f7','#fb923c','#f472b6','#60a5fa','#34d399','#facc15','#f87171','#e879f9','#22d3ee'];
     const selectedAccs = accounts.filter(a => a.activo && (filtroAccounts.length === 0 || filtroAccounts.includes(a._id)));
-    const _running = {};
-    for (const acc of selectedAccs) _running[acc._id] = FinanceMath.saldoRealCuenta(acc);
-    const perAccXY = extracto.map(ev => {
-      const d = ev.delta ?? (ev.tipo === 'ingreso' ? Math.abs(ev.cuantia) : -Math.abs(ev.cuantia));
-      if (ev.cuenta && _running[ev.cuenta] !== undefined) _running[ev.cuenta] += d;
-      return { x: new Date(ev.fecha+'T00:00:00').getTime(), saldos: { ..._running } };
-    });
+    const perAccXY = FinanceMath.saldosPorCuentaAnclados(extracto, selectedAccs, config)
+      .map(pt => ({ x: new Date(pt.fecha+'T00:00:00').getTime(), saldos: pt.saldos }));
     // Un punto por día (el último), igual que la línea total: ver _ultimoPorDia.
     const perAccDia = _ultimoPorDia(perAccXY).map(pt => ({ ts: pt.x, saldos: pt.saldos }));
 
@@ -1747,7 +1743,8 @@ const DashboardModule = (() => {
 
     // Per-account running saldo for margen crossing detection
     const margenesSeguridad = (config.margenesSeguridad || []).filter(m => m.activo !== false);
-    const saldosPorCuenta = FinanceMath.saldosPorCuentaEnExtracto(extracto, accounts);
+    // Para los cruces de márgenes por cuenta: el mismo saldo por cuenta que las líneas.
+    const saldosPorCuenta = FinanceMath.saldosPorCuentaAnclados(extracto, selectedAccs, config);
 
     // Margen threshold lines — one per active margen
     const MARGEN_COLORS = ['rgba(251,146,60,0.8)','rgba(244,114,182,0.8)','rgba(167,139,250,0.8)','rgba(52,211,153,0.8)','rgba(96,165,250,0.8)','rgba(250,204,21,0.8)'];

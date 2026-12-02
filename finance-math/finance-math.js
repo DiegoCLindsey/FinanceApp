@@ -625,6 +625,52 @@ const FinanceMath = (() => {
     });
   }
 
+  /**
+   * Saldo de cada cuenta a lo largo del extracto, con las MISMAS reglas que la
+   * línea total de generarExtracto: anclado al saldo real de cada cuenta en la
+   * fecha del ancla y, con «Corregir con saldo real», devuelto a su saldo real
+   * en cada corrección. Así las líneas por cuenta suman la línea total.
+   *
+   * saldosPorCuentaEnExtracto (más arriba) arranca cada cuenta con su saldo de
+   * HOY al principio del periodo y no ve las correcciones (son del total, sin
+   * cuenta): las líneas por cuenta salían desplazadas y sin corregir. Se deja
+   * como está porque tiene un gemelo en src/engine/margins.ts con pruebas de
+   * paridad.
+   *
+   * `cuentasActivas`: las mismas que entraron en el extracto (activas y
+   * filtradas). Los eventos sin cuenta, o de otra cuenta, no mueven ninguna.
+   */
+  function saldosPorCuentaAnclados(extracto, cuentasActivas, config) {
+    const saldo = {};
+    if (cuentasActivas.length === 0) return extracto.map(ev => ({ fecha: ev.fecha, saldos: {} }));
+    // Desde dónde se reconstruye hacia atrás el saldo de cada cuenta:
+    //  · sin corrección, desde el ancla, igual que la línea total: así suman
+    //    exactamente lo mismo en todos los puntos;
+    //  · con «Corregir con saldo real», desde la PRIMERA corrección: el ancla
+    //    suele estar a meses vista, y deshacer todo lo previsto para cada
+    //    cuenta hasta el principio del periodo la hacía derivar miles de euros
+    //    (una nómina prevista en la cuenta equivocada se acumulaba mes a mes).
+    //    Desde ahí cada cuenta coincide con su saldo real; antes de ella, la
+    //    línea total lleva el salto de la corrección y las cuentas no.
+    const iCorreccion = extracto.findIndex(ev => ev.sourceType === 'ajuste-saldo-real');
+    const ancla = _anclaSaldo(cuentasActivas, config);
+    const fechaBase = iCorreccion >= 0 ? extracto[iCorreccion].fecha : ancla.fecha;
+    const antesDeLaBase = iCorreccion >= 0 ? (ev, i) => i < iCorreccion : (ev) => ev.fecha < ancla.fecha;
+    for (const a of cuentasActivas) saldo[a._id] = saldoEnFecha(a, fechaBase);
+    extracto.forEach((ev, i) => {
+      if (!antesDeLaBase(ev, i)) return;
+      if (ev.sourceType !== 'ajuste-saldo-real' && ev.cuenta && saldo[ev.cuenta] !== undefined) saldo[ev.cuenta] -= efectoEvento(ev);
+    });
+    return extracto.map(ev => {
+      if (ev.sourceType === 'ajuste-saldo-real') {
+        for (const a of cuentasActivas) saldo[a._id] = saldoEnFecha(a, ev.fecha);
+      } else if (ev.cuenta && saldo[ev.cuenta] !== undefined) {
+        saldo[ev.cuenta] += efectoEvento(ev);
+      }
+      return { fecha: ev.fecha, saldos: { ...saldo } };
+    });
+  }
+
   // Detects when account-group saldo crosses below (or recovers above) each margen target
   function detectarCrucesMargenes(margenes, extracto, saldosPorCuenta, expenses, config, loans) {
     const alertas = [];
@@ -1831,7 +1877,7 @@ const FinanceMath = (() => {
   function eur(n) { return new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(n||0); }
   function pct(n) { return (n||0).toFixed(2)+'%'; }
 
-  return { saldoRealCuenta, saldoEnFecha, fechaUltimoSaldoConocido, recomputarSaldoAcum, calcGananciasCapital, tramosGananciasParaAño, tramosIRPFParaAño, calcFondoInversion, calcFondosPension, calcImpuestoPension, calcTipoMarginalPension, calcTipoMarginalGrupo, proyectarAportaciones, cuotaMensual, calcTAE, tablaAmortizacion, resumenPrestamo, resumenPrestamoConAhorro, proyectarGastos, proyectarTransferencias, proyectarPrestamos, proyectarNominas, proyectarInflacionGastos, proyectarPerdidaAhorro, proyectarReservaImprevistos, generarExtracto, saldoHoy, sumarPorTags, mediaMensualGastos, calcColchon, calcColchonEnFecha, calcMargenEnFecha, saldosPorCuentaEnExtracto, detectarCrucesMargenes, calcGastoBasicoMensual, calcFactorInflacion, calcInflacionMediaAnual, calcTipoRealFisher, ajustarPrecioReal, calcBaseImponibleTrabajo, calcIRPF, retencionMensual, proyectarRetencionesFiscales, detectarPuntosCriticos, calcSaludFinanciera, calcDesviacion, optimizarAmortizaciones, compararFrecuencias, filtrarPorEscenario, resolverDiaEfectivo, ajustarFechaPago, labelDiaPago, eur, pct };
+  return { saldoRealCuenta, saldoEnFecha, fechaUltimoSaldoConocido, recomputarSaldoAcum, calcGananciasCapital, tramosGananciasParaAño, tramosIRPFParaAño, calcFondoInversion, calcFondosPension, calcImpuestoPension, calcTipoMarginalPension, calcTipoMarginalGrupo, proyectarAportaciones, cuotaMensual, calcTAE, tablaAmortizacion, resumenPrestamo, resumenPrestamoConAhorro, proyectarGastos, proyectarTransferencias, proyectarPrestamos, proyectarNominas, proyectarInflacionGastos, proyectarPerdidaAhorro, proyectarReservaImprevistos, generarExtracto, saldoHoy, sumarPorTags, mediaMensualGastos, calcColchon, calcColchonEnFecha, calcMargenEnFecha, saldosPorCuentaEnExtracto, saldosPorCuentaAnclados, detectarCrucesMargenes, calcGastoBasicoMensual, calcFactorInflacion, calcInflacionMediaAnual, calcTipoRealFisher, ajustarPrecioReal, calcBaseImponibleTrabajo, calcIRPF, retencionMensual, proyectarRetencionesFiscales, detectarPuntosCriticos, calcSaludFinanciera, calcDesviacion, optimizarAmortizaciones, compararFrecuencias, filtrarPorEscenario, resolverDiaEfectivo, ajustarFechaPago, labelDiaPago, eur, pct };
 })();
 
 
