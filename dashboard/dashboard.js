@@ -45,6 +45,65 @@ const DashboardModule = (() => {
     return out;
   }
 
+  /** La bandera 🏁 como imagen para Chart.js (pointStyle); se dibuja una vez. */
+  let _bandera = null;
+  function _iconoBandera() {
+    if (_bandera) return _bandera;
+    const ppp = window.devicePixelRatio || 1;
+    const lado = 20;
+    const c = document.createElement('canvas');
+    c.width = lado * ppp; c.height = lado * ppp;
+    c.style.width = c.style.height = lado + 'px';
+    const g = c.getContext('2d');
+    g.scale(ppp, ppp);
+    g.font = '16px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🏁', lado / 2, lado / 2 + 1);
+    // Chart.js dibuja la imagen a su tamaño natural: se le da en píxeles CSS.
+    const img = new Image(lado, lado);
+    // Una data URL no está lista al instante: al cargar, se repinta la gráfica.
+    img.onload = () => { try { charts.saldo?.update('none'); } catch {} };
+    img.src = c.toDataURL();
+    _bandera = img;
+    return img;
+  }
+
+  /**
+   * «Hoy»: una línea vertical continua sobre la gráfica, con su rótulo arriba.
+   * Va como plugin y no como serie: no sale en la leyenda ni en los tooltips,
+   * y no la confunde nadie con un dato.
+   */
+  const _lineaHoy = {
+    id: 'lineaHoy',
+    afterDatasetsDraw(chart) {
+      const x = chart.scales?.x;
+      const area = chart.chartArea;
+      if (!x || !area) return;
+      const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+      const px = x.getPixelForValue(hoy.getTime());
+      if (!(px >= area.left && px <= area.right)) return;
+      const g = chart.ctx;
+      const color = colorTema('text2') || '#a9b6cc';
+      g.save();
+      g.strokeStyle = color;
+      g.lineWidth = 1.5;
+      g.setLineDash([]);
+      g.beginPath(); g.moveTo(px, area.top + 16); g.lineTo(px, area.bottom); g.stroke();
+      // Rótulo en una pastilla, para que se lea encima de las líneas.
+      g.font = '600 11px Outfit, system-ui, sans-serif';
+      const texto = 'Hoy', ancho = g.measureText(texto).width + 12;
+      const izq = Math.min(Math.max(px - ancho / 2, area.left), area.right - ancho);
+      g.fillStyle = color;
+      g.beginPath();
+      if (g.roundRect) g.roundRect(izq, area.top, ancho, 16, 8); else g.rect(izq, area.top, ancho, 16);
+      g.fill();
+      g.fillStyle = colorTema('ink-900') || '#070b12';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(texto, izq + ancho / 2, area.top + 8.5);
+      g.restore();
+    },
+  };
+
   function destroyCharts() { Object.values(charts).forEach(c=>{try{c.destroy();}catch{}}); charts={}; }
 
   // Toggles puramente visuales (ventanaVelas, chartMode, tagGroupsMode) no
@@ -1887,29 +1946,40 @@ const DashboardModule = (() => {
     datasets.push(...criticoDatasets);
 
     // Hitos de préstamos: línea vertical en la fecha de última cuota/amortización total
-    const rangoHito = saldoXY.length > 0 ? _extremosRaya(0.08) : null;
-    if (rangoHito) {
-      const loansActivosChart = loans.filter(l => l.activo && !l.simulacion && l.mostrarFechaFinEnDashboard !== false);
-      for (const l of loansActivosChart) {
-        const { fechaFin } = FinanceMath.resumenPrestamo(l);
-        if (!fechaFin || fechaFin < config.dashboardStart || fechaFin > config.dashboardEnd) continue;
-        const ts = new Date(fechaFin+'T00:00:00').getTime();
-        datasets.push({
-          label: `🏁 ${l.nombre}`,
-          data: [{ x: ts, y: rangoHito[0] }, { x: ts, y: rangoHito[1] }],
-          borderColor: rgbaTema('accent-rgb', 0.85),
-          backgroundColor: ['transparent', rgbaTema('accent-rgb', 0.9)],
-          borderWidth: 1.5,
-          borderDash: [4, 3],
-          pointRadius: [0, 7],
-          pointStyle: ['false', 'triangle'],
-          pointRotation: [0, 0],
-          showLine: true,
-          tension: 0,
-          fill: false,
-          order: 2,
-        });
-      }
+    // Fin de cada préstamo: una bandera 🏁 sobre la propia línea del saldo, el
+    // día en que se paga la última cuota. Antes era una raya vertical de arriba
+    // abajo, y se confundía con la marca de «hoy»; así se lee como un hito de
+    // la curva. Todos los préstamos van en una sola serie (una entrada en la
+    // leyenda) y el tooltip dice cuál termina y cuánto deja de cobrarse al mes.
+    const loansConFin = loans.filter(l => l.activo && !l.simulacion && l.mostrarFechaFinEnDashboard !== false);
+    const finPrestamos = [];
+    for (const l of loansConFin) {
+      const { fechaFin, tabla } = FinanceMath.resumenPrestamo(l);
+      if (!fechaFin || fechaFin < config.dashboardStart || fechaFin > config.dashboardEnd) continue;
+      const ts = new Date(fechaFin + 'T00:00:00').getTime();
+      // En la vista por líneas, sobre la línea de la cuenta del préstamo; si
+      // no, sobre el total (que en apilado es el borde de arriba).
+      const enCuenta = chartMode === 'lines' && l.cuenta ? perAccDia : null;
+      const serie = enCuenta ? enCuenta.map(pt => ({ x: pt.ts, y: pt.saldos[l.cuenta] })) : saldoXY;
+      const anterior = serie.filter(pt => pt.x <= ts && typeof pt.y === 'number').pop() ?? serie[0];
+      if (!anterior) continue;
+      const cuotas = (tabla || []).filter(r => !r.esAmortizacion);
+      const cuota = (cuotas.length > 1 ? cuotas[cuotas.length - 2] : cuotas[0])?.cuota ?? 0;
+      finPrestamos.push({ x: ts, y: anterior.y, finPrestamo: { nombre: l.nombre, fecha: fechaFin, cuota } });
+    }
+    if (finPrestamos.length > 0) {
+      datasets.push({
+        label: '🏁 Fin de préstamo',
+        data: finPrestamos,
+        type: 'scatter',
+        showLine: false,
+        pointStyle: _iconoBandera(),
+        pointRadius: 10,
+        pointHoverRadius: 12,
+        backgroundColor: 'transparent',
+        borderColor: 'transparent',
+        order: 0,
+      });
     }
 
     // La escala logarítmica no puede dibujar 0 € ni saldos negativos (Chart.js
@@ -1943,6 +2013,7 @@ const DashboardModule = (() => {
     charts.saldo = new Chart(ctx, {
       type: 'line',
       data: { datasets },
+      plugins: [_lineaHoy],
       options: {
         responsive: true, maintainAspectRatio: false,
         animation: _puntosSaldo > 1500 ? false : { duration: 400 },
@@ -1972,6 +2043,10 @@ const DashboardModule = (() => {
                 return propio === titulo ? '' : `   ↳ dato del ${propio}`;
               },
               label: ctx => {
+                const fin = ctx.raw?.finPrestamo;
+                if (fin) {
+                  return ` 🏁 Termina «${fin.nombre}»` + (fin.cuota > 0 ? `: deja de cobrarse ${FinanceMath.eur(fin.cuota)}/mes` : '');
+                }
                 const aj = ctx.raw?.ajuste;
                 if (aj) {
                   const signo = aj.delta >= 0 ? '+' : '−';
