@@ -45,6 +45,30 @@ const DashboardModule = (() => {
     return out;
   }
 
+  /**
+   * Un aviso en lugar de la gráfica, SIN quitar el <canvas>: antes se
+   * sustituía el contenedor entero, y al cambiar a otro modo ya no había
+   * dónde pintar.
+   */
+  function _avisoGrafica(ctx, texto) {
+    ctx.style.display = 'none';
+    const aviso = document.createElement('div');
+    aviso.className = 'text-sm';
+    aviso.dataset.avisoGrafica = '';
+    aviso.style.cssText = 'text-align:center;padding:40px;color:var(--text3)';
+    aviso.textContent = texto;
+    ctx.parentElement?.appendChild(aviso);
+  }
+  function _quitarAvisoGrafica(ctx) {
+    ctx.style.display = '';
+    ctx.parentElement?.querySelectorAll('[data-aviso-grafica]').forEach(a => a.remove());
+  }
+  /** Las velas son una funcionalidad que se puede apagar (Funcionalidades → Velas del saldo). */
+  function _velasActivas() {
+    const flags = window.FinanceApp?.flags;
+    return !flags?.isEnabled || flags.isEnabled('velas-saldo');
+  }
+
   /** La bandera 🏁 como imagen para Chart.js (pointStyle); se dibuja una vez. */
   let _bandera = null;
   function _iconoBandera() {
@@ -127,13 +151,12 @@ const DashboardModule = (() => {
     otros: ['chart-otros-donut'],
     saldos: ['chart-saldos-donut'],
     personas: ['chart-personas-donut'],
-    velas: ['velas'],
   };
   // Lienzo de cada gráfica, para saber en qué pestaña está.
   const _CANVAS_POR_NOMBRE = {
     saldo: ['chart-saldo'], tags: ['chart-gastos-tags', 'chart-media-mensual'], breakdown: ['chart-breakdown-mensual'],
     gastos: ['chart-expense-donut'], otros: ['chart-otros-donut'], saldos: ['chart-saldos-donut'],
-    personas: ['chart-personas-donut'], velas: ['chart-velas'],
+    personas: ['chart-personas-donut'],
   };
   // Gráficas que tocaba pintar pero están en una pestaña oculta. Se pintan al
   // abrirla (setDashTab): crearlas a ciegas costaba su cálculo y su animación
@@ -548,7 +571,7 @@ const DashboardModule = (() => {
 
   function setVentanaVelas(v) {
     ventanaVelas = v;
-    if (_repintarGraficas(['velas'])) { _marcarActivo('ventanaVelas', v); return; }
+    if (_repintarGraficas(['saldo'])) { _marcarActivo('ventanaVelas', v); return; }
     render();
   }
   function setDashScope(v) { dashScope = v; render(); }
@@ -710,6 +733,9 @@ const DashboardModule = (() => {
 
   function render() {
     if (_chartTimer !== null) { clearTimeout(_chartTimer); _chartTimer = null; }
+    // Velas desactivadas en Funcionalidades: se vuelve a la vista total antes
+    // de pintar, para que también quede marcado su botón.
+    if (chartMode === 'velas' && !_velasActivas()) chartMode = 'summed';
     destroyCharts();
     const view=document.getElementById('view-dashboard');
     const loans=State.get('loans'), expenses=State.get('expenses'), accounts=State.get('accounts'), nominas=State.get('nominas')||[];
@@ -1237,33 +1263,31 @@ const DashboardModule = (() => {
               <button class="period-btn ${chartMode==='lines'?'active':''}" data-toggle="chartMode" data-valor="lines" onclick="DashboardModule.setChartMode('lines')" title="Una línea independiente por cuenta">∥ Líneas</button>
               <button class="period-btn ${chartMode==='stacked'?'active':''}" data-toggle="chartMode" data-valor="stacked" onclick="DashboardModule.setChartMode('stacked')" title="Apilado — más área debajo">▲ Apilado</button>
               <button class="period-btn ${chartMode==='stacked-rev'?'active':''}" data-toggle="chartMode" data-valor="stacked-rev" onclick="DashboardModule.setChartMode('stacked-rev')" title="Apilado — menos área debajo">▽ Apilado</button>
+              <button class="period-btn ${chartMode==='velas'?'active':''}" data-toggle="chartMode" data-valor="velas" data-feature="velas-saldo" onclick="DashboardModule.setChartMode('velas')" title="Velas: apertura, cierre, máximo y mínimo del saldo de cada mes o año">🕯 Velas</button>
             </div>
+            <!-- Solo con las velas: de cada cuánto es cada vela. El envoltorio
+                 lleva data-feature (el gating le reescribe el display) y el
+                 selector de dentro se muestra u oculta según el modo. -->
+            <span data-feature="velas-saldo">
+              <div class="period-selector" data-velas-ventana style="${chartMode==='velas'?'':'display:none'}">
+                <button class="period-btn ${ventanaVelas==='mes'?'active':''}" data-toggle="ventanaVelas" data-valor="mes" onclick="DashboardModule.setVentanaVelas('mes')">Mensual</button>
+                <button class="period-btn ${ventanaVelas==='anio'?'active':''}" data-toggle="ventanaVelas" data-valor="anio" onclick="DashboardModule.setVentanaVelas('anio')">Anual</button>
+              </div>
+            </span>
             <div class="period-selector">
               <button class="period-btn ${escalaLog?'active':''}" data-escala-log aria-pressed="${escalaLog}" onclick="DashboardModule.toggleEscalaLog()" title="Escala logarítmica en el eje Y: cada marca multiplica en vez de sumar, así se aprecian a la vez cuentas pequeñas y grandes. Los saldos de 0 € o negativos no se pueden dibujar en esta escala.">㏒ Log</button>
             </div>
-            ${alertas.length>0?`<button class="btn-secondary btn-sm" data-feature="puntos-criticos" style="font-size:11px;color:${config.showCriticos!==false?'var(--yellow)':'var(--text3)'}" onclick="DashboardModule.toggleCriticos()">
+            <span data-solo-lineas style="${chartMode==='velas'?'display:none':''}">${alertas.length>0?`<button class="btn-secondary btn-sm" data-feature="puntos-criticos" style="font-size:11px;color:${config.showCriticos!==false?'var(--yellow)':'var(--text3)'}" onclick="DashboardModule.toggleCriticos()">
               ⚠️ ${alertas.length} punto${alertas.length>1?'s':''} crítico${alertas.length>1?'s':''} ${config.showCriticos!==false?'(visible)':'(oculto)'}
-            </button>`:''}
+            </button>`:''}</span>
           </div>
         </div>
         <div class="chart-wrap-lg"><canvas id="chart-saldo"></canvas></div>
         <div id="banda-confianza">${_bandaConfianzaHtml(chartMode)}</div>
-        <div id="nota-escala-log" class="text-sm mt-4" style="color:var(--text3)"></div>
-      </div>
-
-      <!-- Velas del saldo (mensual / anual) -->
-      <div class="card mb-14" data-feature="velas-saldo">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-          <div class="card-title" style="margin:0">Velas del saldo</div>
-          <div class="period-selector">
-            <button class="period-btn ${ventanaVelas==='mes'?'active':''}" data-toggle="ventanaVelas" data-valor="mes" onclick="DashboardModule.setVentanaVelas('mes')">Mensual</button>
-            <button class="period-btn ${ventanaVelas==='anio'?'active':''}" data-toggle="ventanaVelas" data-valor="anio" onclick="DashboardModule.setVentanaVelas('anio')">Anual</button>
-          </div>
-        </div>
-        <div class="chart-wrap-lg"><canvas id="chart-velas"></canvas></div>
-        <div class="text-sm" style="color:var(--text3);margin-top:6px">
+        <div class="text-sm" data-velas-nota style="color:var(--text3);margin-top:6px;${chartMode==='velas'?'':'display:none'}">
           Cada vela abre donde cerró la anterior. El cuerpo va de apertura a cierre —verde si el saldo sube, rojo si baja— y la mecha marca el máximo y el mínimo del periodo.
         </div>
+        <div id="nota-escala-log" class="text-sm mt-4" style="color:var(--text3)"></div>
       </div>
 
       <!-- Coronas, en una sola fila -->
@@ -1580,7 +1604,6 @@ const DashboardModule = (() => {
         ['otros',      () => renderChartOtrosDonut(_otrosTagData)],
         ['saldos',     () => renderChartSaldosDonut(accounts.filter(a => a.activo && !a.simulacion))],
         ['personas',   () => renderChartPersonasDonut(agregadoPersonas)],
-        ['velas',      () => renderChartVelas(extracto)],
       ];
       _graficasPendientes = new Set();
       for (const [nombre, pintar] of _graficas) _pintarGrafica(nombre, pintar);
@@ -1593,6 +1616,11 @@ const DashboardModule = (() => {
 
   function renderChartSaldo(extracto, extractoCanonico, extractoSinCorregir = null) {
     const ctx=document.getElementById('chart-saldo'); if(!ctx)return;
+    _quitarAvisoGrafica(ctx);
+    // Las velas son un modo más de esta gráfica (si su funcionalidad está
+    // activa; si no, se vuelve a la vista total).
+    if (chartMode === 'velas' && !_velasActivas()) chartMode = 'summed';
+    if (chartMode === 'velas') return renderChartVelas(extracto, ctx);
     const config = State.get('config');
     const expenses = State.get('expenses');
     const loans = State.get('loans');
@@ -2101,24 +2129,18 @@ const DashboardModule = (() => {
    * externo no llega. Dos datasets superpuestos: la mecha (mínimo→máximo, fina)
    * y el cuerpo (apertura→cierre, grueso), coloreados según suba o baje.
    */
-  function renderChartVelas(extracto) {
-    const ctx = document.getElementById('chart-velas'); if (!ctx) return;
+  function renderChartVelas(extracto, ctx) {
+    if (!ctx) return;
     const dash = window.FinanceApp?.engine?.dashboard;
-    if (!dash?.agruparOHLC) {
-      ctx.parentElement.innerHTML = '<div class="text-sm" style="text-align:center;padding:40px;color:var(--text3)">Las velas las calcula el módulo principal, que no se ha cargado.</div>';
-      return;
-    }
+    if (!dash?.agruparOHLC) return _avisoGrafica(ctx, 'Las velas las calcula el módulo principal, que no se ha cargado.');
     const velas = dash.agruparOHLC(extracto, ventanaVelas);
-    if (velas.length === 0) {
-      ctx.parentElement.innerHTML = '<div class="text-sm" style="text-align:center;padding:40px;color:var(--text3)">Sin movimientos en el período seleccionado.</div>';
-      return;
-    }
+    if (velas.length === 0) return _avisoGrafica(ctx, 'Sin movimientos en el período seleccionado.');
 
     const sube = v => v.cierre >= v.apertura;
     const VERDE = '#2ee6a8', ROJO = '#ff6b6b';
     const etiquetas = velas.map(v => v.periodo);
 
-    charts.velas = new Chart(ctx, {
+    charts.saldo = new Chart(ctx, {
       type: 'bar',
       data: {
         labels: etiquetas,
@@ -2129,6 +2151,8 @@ const DashboardModule = (() => {
             data: velas.map(v => [v.minimo, v.maximo]),
             backgroundColor: velas.map(v => (sube(v) ? VERDE : ROJO) + '55'),
             barPercentage: 0.12,
+            // Mecha y cuerpo superpuestos, no uno al lado del otro.
+            grouped: false,
             categoryPercentage: 0.9,
             order: 2,
           },
@@ -2144,6 +2168,7 @@ const DashboardModule = (() => {
             }),
             backgroundColor: velas.map(v => sube(v) ? VERDE : ROJO),
             barPercentage: 0.6,
+            grouped: false,
             categoryPercentage: 0.9,
             order: 1,
           },
@@ -2184,6 +2209,7 @@ const DashboardModule = (() => {
         scales: {
           x: { ticks: { color: colorTema('text3'), maxTicksLimit: 14 }, grid: { display: false }, stacked: false },
           y: {
+            type: escalaLog ? 'logarithmic' : 'linear',
             ticks: { color: colorTema('text3'), callback: v => FinanceMath.eur(v) },
             grid: { color: c => c.tick.value === 0 ? rgbaTema('contrast-rgb', 0.22) : rgbaTema('contrast-rgb', 0.07) },
           },
@@ -2584,7 +2610,15 @@ const DashboardModule = (() => {
   function setChartMode(m) {
     chartMode = m;
     if (_repintarGraficas(['saldo'])) {
-      _marcarActivo('chartMode', m);
+      _marcarActivo('chartMode', chartMode);
+      // Lo que solo tiene sentido con las velas: su ventana y su explicación.
+      document.querySelectorAll('[data-velas-ventana], [data-velas-nota]').forEach(el => {
+        el.style.display = chartMode === 'velas' ? '' : 'none';
+      });
+      // Y al revés: los puntos críticos son de las líneas, no de las velas.
+      document.querySelectorAll('[data-solo-lineas]').forEach(el => {
+        el.style.display = chartMode === 'velas' ? 'none' : '';
+      });
       const banda = document.getElementById('banda-confianza');
       // _bandaConfianzaHtml solo recibe el modo: con los gastos delante, el
       // rótulo de la banda desaparecía al volver a «∑ Total».

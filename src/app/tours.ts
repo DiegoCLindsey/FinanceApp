@@ -41,7 +41,7 @@ export const TOURS: Record<string, PasoTour[]> = {
       contenedor: '.card',
       titulo: 'Evolución del saldo',
       texto:
-        'La línea es tu saldo previsto día a día. Con «∥ Líneas» o «Apilado» lo ves por cuenta, «㏒ Log» cambia la escala, y los puntos son los saldos reales que has registrado.',
+        'La línea es tu saldo previsto día a día. Con «∥ Líneas» o «Apilado» lo ves por cuenta, con «🕯 Velas» ves cómo abre, cierra y oscila cada mes o año, y «㏒ Log» cambia la escala. Los puntos son los saldos reales que has registrado; la línea «Hoy» marca el día de hoy y las 🏁, cuándo termina cada préstamo.',
     },
     {
       sel: '[data-crear-informe]',
