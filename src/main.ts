@@ -10,6 +10,7 @@
 // ejemplo si se sirve el repo sin compilar): nada de lo legacy depende todavía
 // de `window.FinanceApp`, y los consumidores deben comprobar su existencia.
 
+import { pintarEstacion } from './ui/estacion';
 import * as core from './core';
 import * as engine from './engine/statement';
 import * as analysis from './engine/analysis';
@@ -59,6 +60,7 @@ import { instalarBuscador } from './ui/buscador';
 import { instalarTours } from './ui/tour';
 import {
   aplicarEstilo,
+  lugarDe,
   instalarEditorEstilo,
   modoEfectivo,
   msHastaFinDeTransicion,
@@ -438,10 +440,23 @@ function bootstrap(): FinanceAppNamespace {
   arrancado = true;
   // Modo automático: cambia solo al salir y ponerse el sol.
   const sol = typeof window !== 'undefined' ? vigilarSol(aplicarEstiloSiCambia, () => store.get('config').estilo) : null;
+  // La estación del menú: del hemisferio del lugar del sol; se revisa cada
+  // media hora y al volver a la pestaña (para cuando cambia de día).
+  const refrescarEstacion = () => {
+    if (typeof document !== 'undefined') pintarEstacion(lugarDe(estiloGuardado()).lat);
+  };
+  refrescarEstacion();
+  if (typeof window !== 'undefined') {
+    window.setInterval(refrescarEstacion, 1_800_000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refrescarEstacion();
+    });
+  }
   store.subscribe((clave) => {
     if (clave !== 'config') return;
     aplicarEstiloSiCambia();
     sol?.reprogramar();
+    refrescarEstacion();
   });
   let editorEstiloMontado: ReturnType<typeof instalarEditorEstilo> | null = null;
   const editorEstilo = () =>
