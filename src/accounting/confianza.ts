@@ -40,6 +40,36 @@ import type { PrecisionEstimacion } from './precision';
 /** Meses de dato real que necesita una estimación para contar. */
 const MESES_MINIMOS = 3;
 
+export interface HorizonteMedido {
+  meses: number;
+  /** Media del error acumulado en ese horizonte (positivo: se acaba con más de lo previsto). */
+  sesgo: number;
+  /** Desviación típica de ese error acumulado. */
+  sigma: number;
+  /** Cuántas ventanas de `meses` consecutivos se han medido. */
+  ventanas: number;
+}
+
+/**
+ * Sesgo y dispersión a `meses` vista con lo medido: dentro del horizonte
+ * medido, tal cual; más allá, el sesgo crece linealmente (si sueles acabar
+ * peor, lo sigues haciendo) y la dispersión con √meses (lo que oscila se
+ * compensa en parte).
+ */
+export function enHorizonte(horizontes: HorizonteMedido[], meses: number): { sesgo: number; sigma: number } {
+  if (meses <= 0 || horizontes.length === 0) return { sesgo: 0, sigma: 0 };
+  const exacto = horizontes.find((h) => h.meses === meses);
+  if (exacto) return { sesgo: exacto.sesgo, sigma: exacto.sigma };
+  const ultimo = horizontes[horizontes.length - 1];
+  if (meses > ultimo.meses) {
+    const f = meses / ultimo.meses;
+    return { sesgo: ultimo.sesgo * f, sigma: ultimo.sigma * Math.sqrt(f) };
+  }
+  // Hueco entre horizontes medidos: el anterior más cercano.
+  const anterior = [...horizontes].reverse().find((h) => h.meses < meses) ?? horizontes[0];
+  return { sesgo: anterior.sesgo, sigma: anterior.sigma };
+}
+
 export interface Variabilidad {
   /** Desviación típica del error de UN mes, agregada, en euros. */
   sigmaMensual: number;
@@ -58,6 +88,16 @@ export interface Variabilidad {
   mesesMaximos: number;
   /** Hay datos suficientes para que la banda signifique algo. */
   fiable: boolean;
+  /**
+   * Desviación MEDIDA a 1, 2… meses vista (hasta un año), con el saldo real:
+   * la suma de los errores de meses consecutivos. `sesgo` es hacia dónde se
+   * suele acabar (la media) y `sigma`, cuánto se dispersa alrededor. Si está,
+   * la banda la usa en vez de suponer que cada mes es independiente: lo que
+   * se compensa dentro del año (un recibo anual, una tarjeta que se liquida
+   * de golpe) deja de ensancharla, y el sesgo desplaza la banda en vez de
+   * abrirla por los dos lados. Ver engine/precision-saldo.
+   */
+  porHorizonte?: HorizonteMedido[];
 }
 
 /** Por debajo de medio céntimo mensual no hay variabilidad, hay coma flotante. */
@@ -175,6 +215,16 @@ export function bandaDeConfianza(extracto: EventoExtracto[], variabilidad: Varia
   return extracto.map((e) => {
     const [ey, em] = e.fecha.slice(0, 7).split('-').map(Number);
     const meses = Math.max(0, (ey - ay) * 12 + (em - am));
+    if (variabilidad.porHorizonte?.length) {
+      // Medido a ese horizonte: centrada donde se suele acabar, con su dispersión.
+      const { sesgo, sigma } = enHorizonte(variabilidad.porHorizonte, meses);
+      return {
+        fecha: e.fecha,
+        saldo: e.saldoAcum,
+        arriba: roundMoney(e.saldoAcum + sesgo + z * sigma),
+        abajo: roundMoney(e.saldoAcum + sesgo - z * sigma),
+      };
+    }
     const ancho = bandaAcumulada(variabilidad.sigmaMensual, meses, z, variabilidad.sigmaDeriva);
     return {
       fecha: e.fecha,

@@ -261,3 +261,60 @@ describe('describirBanda', () => {
     expect(describirBanda(v, 2)).toContain('95 %');
   });
 });
+
+describe('banda medida por horizontes (hasta un año)', () => {
+  const fecha = (m: number) => {
+    const d = new Date(2025, m, 28);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-28`;
+  };
+
+  it('lo que se compensa dentro del año no ensancha la banda a un año vista', async () => {
+    const { medirPorHorizonte } = await import('@/engine/precision-saldo');
+    // Un recibo anual previsto como mensual: 11 meses +150 € (sobra) y el 12.º −1650 € (se cobra todo).
+    const errores = Array.from({ length: 26 }, (_, m) => ({
+      fecha: fecha(m),
+      desde: fecha(m - 1),
+      dias: 30,
+      previsto: 0,
+      real: 0,
+      error: m % 12 === 11 ? -1650 : 150,
+    }));
+    const hz = medirPorHorizonte(errores);
+    expect(hz.length).toBe(12);
+    const a1 = hz[0],
+      a12 = hz[11];
+    // A un mes vista la dispersión es grande (casi todos +150 y algún −1650)…
+    expect(a1.sigma).toBeGreaterThan(400);
+    // …pero a un año vista, cualquier ventana de 12 meses suma 0: ni sesgo ni dispersión nuevos.
+    expect(Math.abs(a12.sesgo)).toBeLessThan(1);
+    // El supuesto antiguo (meses independientes) le daría a un año σ·√12 ≈ 1600 € o más.
+    expect(a12.sigma).toBeLessThan(a1.sigma * Math.sqrt(12));
+  });
+
+  it('la banda se centra donde se suele acabar (sesgo) y se abre solo con la dispersión', async () => {
+    const { enHorizonte } = await import('@/accounting/confianza');
+    const hz = [
+      { meses: 1, sesgo: -100, sigma: 300, ventanas: 10 },
+      { meses: 2, sesgo: -200, sigma: 400, ventanas: 9 },
+    ];
+    const v = { sigmaMensual: 300, sigmaDeriva: 999, estimaciones: 10, mesesMinimos: 10, mesesMaximos: 10, fiable: true, porHorizonte: hz };
+    const extracto = [
+      { fecha: '2027-01-15', saldoAcum: 5000 },
+      { fecha: '2027-03-15', saldoAcum: 5000 },
+      { fecha: '2027-09-15', saldoAcum: 5000 },
+    ];
+    const banda = bandaDeConfianza(extracto, v, { desde: '2027-01-01' });
+    expect([banda[0].abajo, banda[0].arriba]).toEqual([5000, 5000]); // mismo mes: nada
+    expect([banda[1].abajo, banda[1].arriba]).toEqual([5000 - 200 - 400, 5000 - 200 + 400]); // 2 meses, medido
+    // 8 meses, más allá de lo medido: sesgo lineal (−200·4) y dispersión con √ (400·2)
+    expect([banda[2].abajo, banda[2].arriba]).toEqual([5000 - 800 - 800, 5000 - 800 + 800]);
+    expect(enHorizonte(hz, 0)).toEqual({ sesgo: 0, sigma: 0 });
+  });
+
+  it('con pocos meses no hay horizontes (se usa la banda de antes)', async () => {
+    const { medirPorHorizonte } = await import('@/engine/precision-saldo');
+    const tres = [0, 1, 2].map((m) => ({ fecha: fecha(m), desde: fecha(m - 1), dias: 30, previsto: 0, real: 0, error: 100 * m }));
+    expect(medirPorHorizonte(tres).map((h) => h.meses)).toEqual([1]);
+    expect(medirPorHorizonte(tres.slice(0, 2))).toEqual([]);
+  });
+});

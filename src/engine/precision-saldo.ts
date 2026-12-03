@@ -32,7 +32,7 @@
 //     con m. Un sesgo medido es un error que se repite todos los meses, y
 //     encima la media se conoce con un error de σ/√n.
 
-import type { Variabilidad } from '@/accounting/confianza';
+import type { Variabilidad, HorizonteMedido } from '@/accounting/confianza';
 
 /** Lo que hace falta de un evento del extracto. */
 export interface EventoConSaldo {
@@ -155,6 +155,10 @@ export function medirPrecisionConSaldo(extracto: EventoConSaldo[], hasta: string
   }
 
   const n = errores.length;
+  // Los horizontes se miden con TODOS los meses, también los atípicos: un
+  // cargo anual de golpe es justo lo que compensa los meses en que «sobraba»,
+  // y sin él parecería que siempre acabas mejor de lo previsto.
+  const porHorizonte = medirPorHorizonte(candidatos);
   const sesgo = n ? errores.reduce((s, e) => s + e.error, 0) / n : 0;
   const dispersion = n >= 2 ? Math.sqrt(errores.reduce((s, e) => s + (e.error - sesgo) ** 2, 0) / (n - 1)) : 0;
   const fiable = n >= MESES_MINIMOS_SALDO;
@@ -170,8 +174,38 @@ export function medirPrecisionConSaldo(extracto: EventoConSaldo[], hasta: string
       mesesMinimos: n,
       mesesMaximos: n,
       fiable,
+      ...(fiable && porHorizonte.length ? { porHorizonte } : {}),
     },
   };
+}
+
+/** Hasta dónde se mide la desviación acumulada: un año. */
+const HORIZONTE_MAXIMO = 12;
+/** Ventanas que hacen falta para medir un horizonte. */
+const VENTANAS_MINIMAS = 3;
+
+/**
+ * Error acumulado a k meses vista, k = 1…12: la suma de los errores de k
+ * ciclos consecutivos, en todas las ventanas que caben. Su media es el sesgo
+ * en ese horizonte y su desviación típica, la dispersión. Solo los horizontes
+ * con al menos 3 ventanas. La dispersión no baja de un horizonte al
+ * siguiente: con pocas ventanas, un horizonte largo podría salir «más
+ * preciso» que uno corto solo por casualidad.
+ */
+export function medirPorHorizonte(errores: ErrorMensual[]): HorizonteMedido[] {
+  const serie = [...errores].sort((a, b) => a.fecha.localeCompare(b.fecha)).map((e) => e.error);
+  const out: HorizonteMedido[] = [];
+  let sigmaPrevia = 0;
+  for (let k = 1; k <= HORIZONTE_MAXIMO; k++) {
+    const sumas: number[] = [];
+    for (let i = 0; i + k <= serie.length; i++) sumas.push(serie.slice(i, i + k).reduce((s, v) => s + v, 0));
+    if (sumas.length < VENTANAS_MINIMAS) break;
+    const media = sumas.reduce((s, v) => s + v, 0) / sumas.length;
+    const sigma = Math.sqrt(sumas.reduce((s, v) => s + (v - media) ** 2, 0) / (sumas.length - 1));
+    sigmaPrevia = Math.max(sigmaPrevia, sigma);
+    out.push({ meses: k, sesgo: r2(media), sigma: r2(sigmaPrevia), ventanas: sumas.length });
+  }
+  return out;
 }
 
 const eur = (n: number) =>
@@ -198,6 +232,24 @@ export function describirPrecisionSaldo(p: PrecisionSaldo): string {
   const mesesES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const mesCorto = (f: string) => `${mesesES[Number(f.slice(5, 7)) - 1]} ${f.slice(0, 4)}`;
   const tramo = `${mesCorto(p.errores[0].fecha)} – ${mesCorto(p.errores[n - 1].fecha)}`;
+  const hz = p.variabilidad.porHorizonte;
+  if (hz?.length) {
+    // Banda medida por horizontes (hasta un año): se dice el horizonte más largo medido.
+    const h = hz[hz.length - 1];
+    const plazo = h.meses === 1 ? 'a un mes vista' : h.meses === 12 ? 'a un año vista' : `a ${h.meses} meses vista`;
+    const centro =
+      Math.abs(h.sesgo) < 0.5
+        ? 'sueles acabar en lo previsto'
+        : `sueles acabar ${eur(h.sesgo)} ${h.sesgo > 0 ? 'mejor' : 'peor'} de lo previsto`;
+    return (
+      `Margen de error medido con tu saldo real en ${n} meses (${tramo}): ${sentido}, con una dispersión de ±${eur(p.dispersion)} al mes. ` +
+      `Medido ${plazo}, sumando meses seguidos (con todos los meses, también los atípicos): ${centro}, ±${eur(h.sigma)}. La banda está centrada donde sueles acabar y solo se ensancha con lo que de verdad se desvía: lo que se compensa dentro del año (un recibo anual, una tarjeta que se liquida de golpe) no la abre.` +
+      (h.meses < 12
+        ? ` Para medirlo a un año vista hacen falta ${12 + 2} meses seguidos con saldo real; hasta entonces, más allá de ${h.meses} meses se extrapola.`
+        : '') +
+      atip
+    );
+  }
   return (
     `Margen de error medido con tu saldo real en ${n} meses (${tramo}): ${sentido}, con una dispersión de ±${eur(p.dispersion)} al mes. ` +
     `La banda (±1 desviación típica, el 68 % de los casos) se ensancha con el tiempo, y más deprisa si hay sesgo: un error que se repite se acumula cada mes.` +
