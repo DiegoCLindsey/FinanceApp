@@ -443,7 +443,9 @@ function bootstrap(): FinanceAppNamespace {
   // La estación del menú: del hemisferio del lugar del sol; se revisa cada
   // media hora y al volver a la pestaña (para cuando cambia de día).
   const refrescarEstacion = () => {
-    if (typeof document !== 'undefined') pintarEstacion(lugarDe(estiloGuardado()).lat);
+    if (typeof document === 'undefined') return;
+    const e = estiloGuardado();
+    pintarEstacion(lugarDe(e).lat, new Date(), document, { velo: !e.sinEstacion });
   };
   refrescarEstacion();
   if (typeof window !== 'undefined') {

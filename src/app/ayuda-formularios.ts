@@ -265,6 +265,11 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
       ),
       campo('estilo-saturacion', 'Saturación', 'Menos: colores más apagados y sobrios. Más: más vivos.'),
       campo('estilo-brillo', 'Brillo', 'Aclara u oscurece el color de los botones. El texto encima siempre se sigue leyendo.'),
+      campo(
+        'estilo-estacion',
+        'Color de la estación',
+        'Un velo muy leve que tiñe toda la app según la estación: azul en invierno, verde en primavera, dorado en verano y ocre en otoño. Solo cambia el matiz, no la legibilidad.',
+      ),
       zona('[data-estilo-preview]', 'Vista previa', 'Así se verá. Nada cambia en la aplicación hasta que pulsas «Guardar».'),
       zona('[data-estilo-restablecer]', 'Restablecer', 'Vuelve a noche y menta, el estilo original.'),
     ],

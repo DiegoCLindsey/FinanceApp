@@ -42,11 +42,23 @@ export function pildoraHtml(info: InfoEstacion): string {
 </span>`;
 }
 
-/** Pinta (o repinta) la píldora en `#sidebar-estacion`, si existe. */
-export function pintarEstacion(lat: number, ahora: Date = new Date(), doc: Document = document): InfoEstacion | null {
+/**
+ * Pinta (o repinta) la píldora en `#sidebar-estacion`, si existe, y pone la
+ * estación en <html data-estacion> para el velo de color (ui.css), salvo con
+ * `velo: false`.
+ */
+export function pintarEstacion(
+  lat: number,
+  ahora: Date = new Date(),
+  doc: Document = document,
+  opciones: { velo?: boolean } = {},
+): InfoEstacion | null {
+  const info = estacionDe(ahora, lat);
+  const raiz = doc.documentElement;
+  if (opciones.velo === false) delete raiz.dataset.estacion;
+  else raiz.dataset.estacion = info.estacion;
   const el = doc.getElementById('sidebar-estacion');
   if (!el) return null;
-  const info = estacionDe(ahora, lat);
   const clave = `${info.estacion}:${info.dias}:${Math.round(info.progreso * 100)}`;
   if (el.dataset.clave !== clave) {
     el.dataset.clave = clave;

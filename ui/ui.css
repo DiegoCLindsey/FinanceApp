@@ -306,3 +306,13 @@ details[open] .form-advanced-summary::before { transform: rotate(90deg); }
   19%, 24% { opacity: 0.45; } 27% { opacity: 1; } 52% { opacity: 0.8; } 55%, 100% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .logo-mark { animation: none !important; } }
+/* Velo de color de la estación: encima de toda la app, en modo «color», muy
+   leve. Solo tiñe el matiz; la luminosidad (y por tanto el contraste del
+   texto) no cambia. Con <html data-estacion> (ui/estacion.ts). */
+.velo-estacion { position: fixed; inset: 0; z-index: 9985; pointer-events: none; mix-blend-mode: color; opacity: 0; transition: opacity 1.2s ease; background: linear-gradient(135deg, var(--estacion-1, transparent), var(--estacion-2, transparent)); }
+:root[data-estacion] .velo-estacion { opacity: 0.15; }
+:root[data-estacion="invierno"] { --estacion-1: #5b9bff; --estacion-2: #b9d4ff; }
+:root[data-estacion="primavera"] { --estacion-1: #4fcf7a; --estacion-2: #ffb3d1; }
+:root[data-estacion="verano"] { --estacion-1: #ffbe3b; --estacion-2: #ff8a3d; }
+:root[data-estacion="otono"] { --estacion-1: #e2733a; --estacion-2: #b8432f; }
+@media print { .velo-estacion { display: none; } }

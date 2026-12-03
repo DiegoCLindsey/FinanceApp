@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { estacionDe } from '@/core/estaciones';
 import { frasePara, pintarEstacion } from '@/ui/estacion';
+import { normalizarEstilo } from '@/ui/tema';
 
 describe('píldora de estación', () => {
   it('frases para hoy, mañana y varios días', () => {
@@ -21,8 +22,20 @@ describe('píldora de estación', () => {
     expect(el.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')).toBe('80');
   });
 
-  it('sin hueco en la página no hace nada', () => {
+  it('sin hueco en la página no pinta píldora, pero sí marca la estación para el velo', () => {
     document.body.innerHTML = '';
-    expect(pintarEstacion(40.4)).toBeNull();
+    expect(pintarEstacion(40.4, new Date(2026, 6, 1, 12))).toBeNull();
+    expect(document.documentElement.dataset.estacion).toBe('verano');
+  });
+
+  it('con el velo desactivado quita la marca', () => {
+    document.documentElement.dataset.estacion = 'otono';
+    pintarEstacion(40.4, new Date(2026, 11, 3, 12), document, { velo: false });
+    expect(document.documentElement.dataset.estacion).toBeUndefined();
+  });
+
+  it('el estilo guarda «sin estación» solo si se desactiva', () => {
+    expect(normalizarEstilo({ modo: 'noche', tono: 160 })).not.toHaveProperty('sinEstacion');
+    expect(normalizarEstilo({ modo: 'noche', tono: 160, sinEstacion: true }).sinEstacion).toBe(true);
   });
 });

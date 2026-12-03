@@ -57,6 +57,8 @@ export interface Estilo {
   brillo?: number;
   /** Noche, amanecer, día y atardecer según el sol. */
   automatico?: boolean;
+  /** Sin el velo de color de la estación (por defecto, con él). */
+  sinEstacion?: boolean;
   /**
    * Ubicación exacta, si se pidió (redondeada a 0,1°, unos 10 km: para la hora
    * del sol sobra y no guarda dónde vive nadie). Sin ella, por la zona horaria.
@@ -231,6 +233,7 @@ export function normalizarEstilo(e: Partial<Estilo> | null | undefined): Estilo 
   const bri = Number(e?.brillo);
   if (Number.isFinite(bri) && Math.round(bri) !== 0) out.brillo = Math.max(-15, Math.min(15, Math.round(bri)));
   if (e?.automatico) out.automatico = true;
+  if (e?.sinEstacion) out.sinEstacion = true;
   const u = e?.ubicacion;
   if (u && Number.isFinite(u.lat) && Number.isFinite(u.lon) && Math.abs(u.lat) <= 90 && Math.abs(u.lon) <= 180) {
     out.ubicacion = { lat: redondearCoord(u.lat), lon: redondearCoord(u.lon) };
@@ -709,6 +712,11 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
             <div class="text-sm" id="estilo-bri-ayuda" style="color:var(--text3)">Más claro u oscuro; el texto de los botones siempre se lee.</div>
           </div>
         </div>
+        <div class="form-row mt-8">
+          <label class="form-label" for="estilo-estacion">Color de la estación</label>
+          <label class="toggle"><input type="checkbox" id="estilo-estacion"${borrador.sinEstacion ? '' : ' checked'}/><span class="toggle-slider"></span></label>
+        </div>
+        <div class="text-sm" style="color:var(--text3)">Un velo muy leve que tiñe la app: azul en invierno, verde en primavera, dorado en verano, ocre en otoño.</div>
         <div class="form-group mt-8">
           <span class="form-label">Vista previa</span>
           <div data-estilo-preview-host>${vistaPreviaHtml(efectivo)}</div>
@@ -783,6 +791,10 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
     });
     content.addEventListener('change', (ev) => {
       const t = ev.target as HTMLInputElement;
+      if (t.id === 'estilo-estacion') {
+        borrador = t.checked ? (({ sinEstacion: _s, ...resto }) => resto)(borrador) : { ...borrador, sinEstacion: true };
+        return;
+      }
       if (t.id !== 'estilo-auto') return;
       borrador = t.checked ? { ...borrador, automatico: true } : (({ automatico: _a, ...resto }) => resto)(borrador);
       avisoUbicacion = '';
