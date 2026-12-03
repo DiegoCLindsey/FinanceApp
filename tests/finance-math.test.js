@@ -385,6 +385,30 @@ describe('previsión corregida con saldo real', () => {
     ]);
   });
 
+  it('con nómina, corrige una vez por ciclo de cobro y nunca junto al cobro (no salta una nómina entera)', () => {
+    // Nómina de 2000 € prevista el 28; 50 € de gasto el día 5. En febrero la
+    // nómina real llega el 2 de marzo (tarde). Saldos reales a diario
+    // alrededor del cobro, como los semanales calculados o los apuntes a mano.
+    const nomina = { _id: 'n', activo: true, concepto: 'Nómina', cuantia: 2000, tipo: 'ingreso', tipoFrecuencia: 'mensual', frecuencia: 1, fechaInicio: '2026-01-28', tags: [], cuenta: 'default' };
+    const historico = [
+      ['2026-01-20', 950], ['2026-01-29', 2950], // enero: la nómina llegó el 28
+      ['2026-02-10', 2900], ['2026-02-27', 2900], ['2026-03-01', 2900], // febrero: aún sin cobrar
+      ['2026-03-02', 4900], ['2026-03-20', 4850], ['2026-03-29', 6850],
+    ].map(([fecha, saldo]) => ({ fecha, saldo }));
+    const cta = cuenta({ historicoSaldos: historico });
+    const ext = FM.generarExtracto([], [...gastos.map(g => ({ ...g, cuantia: 50 })), nomina], [cta], { ...config, corregirConSaldoReal: true }, null, []);
+    const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
+    const cobros = ['2026-01-28', '2026-02-28', '2026-03-28', '2026-04-28'];
+    const dias = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
+    // Ninguna corrección cae a menos de 2 días de un cobro previsto…
+    for (const e of aj) for (const c of cobros) expect(dias(e.fecha, c), `${e.fecha} junto a ${c}`).toBeGreaterThan(1);
+    // …y como mucho una por ciclo de cobro
+    const ciclo = f => cobros.filter(c => c <= f).length;
+    expect(new Set(aj.map(e => ciclo(e.fecha))).size).toBe(aj.length);
+    // Ninguna corrige el importe de una nómina entera (eso era el «hace cosas raras»)
+    for (const e of aj) expect(Math.abs(e.delta), e.fecha).toBeLessThan(1500);
+  });
+
   it('con la simulación desde un saldo real reciente, el final es el mismo con y sin corregir', () => {
     const cfg = { ...config, fechaReferencia: '2026-03-01' };
     const sin = FM.generarExtracto([], gastos, [cuenta()], cfg, null, []);

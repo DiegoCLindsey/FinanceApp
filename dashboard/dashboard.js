@@ -1254,7 +1254,7 @@ const DashboardModule = (() => {
         <div class="flex justify-between items-center mb-8" style="flex-wrap:wrap;gap:6px">
           <div class="card-title" style="margin:0">Evolución del saldo</div>
           <div class="flex gap-8 items-center flex-wrap">
-            <label class="mes-toggle-imp" title="Sin corregir, la previsión sale de un solo saldo real y el error de cada mes se arrastra a los siguientes. Corregida, cada cuenta vuelve a su último saldo real de cada mes y la previsión sigue desde ahí.">
+            <label class="mes-toggle-imp" title="Sin corregir, la previsión sale de un solo saldo real y el error de cada mes se arrastra a los siguientes. Corregida, el saldo vuelve al real una vez por ciclo de cobro (con el último saldo real antes de la siguiente nómina, nunca justo cuando entra) y la previsión sigue desde ahí.">
               <span class="toggle"><input type="checkbox" data-corregir-saldo ${configGuardada.corregirConSaldoReal ? 'checked' : ''} aria-label="Corregir la previsión con el saldo real de cada mes"/><span class="toggle-slider"></span></span>
               <span>Corregir con saldo real</span>
             </label>

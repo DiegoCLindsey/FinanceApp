@@ -832,24 +832,78 @@ const FinanceMath = (() => {
   // como gasto en ningún sitio: todo lo que suma ingresos o gastos filtra por
   // `tipo`. Convención de siempre: un saldo real con fecha D es el saldo al
   // EMPEZAR ese día.
+  /** Días de margen alrededor de cada cobro en los que no se corrige: la nómina real puede llegar un poco antes o después que la prevista. */
+  const MARGEN_COBRO_DIAS = 2;
+
+  function _sumarDiasISO(fecha, dias) {
+    const d = new Date(fecha + 'T00:00:00');
+    d.setDate(d.getDate() + dias);
+    return _fechaLocal(d);
+  }
+
+  /**
+   * Fechas en que «entra el sueldo» según la previsión: los cobros de las
+   * nóminas (sin la retribución flexible, que no pasa por la cuenta). Si no
+   * hay nóminas, el ingreso recurrente más grande dado de alta en Gastos e
+   * Ingresos (lo normal cuando el sueldo se apunta ahí). Ordenadas y sin
+   * repetir; vacío si no hay nada que parezca un sueldo.
+   */
+  function _fechasDeCobro(eventos) {
+    let cobros = eventos.filter(e => e.sourceType === 'nomina' && e.tipo === 'ingreso' && !(e.tags || []).includes('retribucion-flexible'));
+    if (cobros.length === 0) {
+      const porFuente = new Map();
+      for (const e of eventos) {
+        if (e.sourceType !== 'expense' || e.tipo !== 'ingreso') continue;
+        const f = porFuente.get(e.sourceId) || { total: 0, eventos: [] };
+        f.total += Math.abs(e.cuantia); f.eventos.push(e);
+        porFuente.set(e.sourceId, f);
+      }
+      // Solo los que se repiten (al menos 3 veces): un ingreso suelto no marca ciclos.
+      const candidatos = [...porFuente.values()].filter(f => f.eventos.length >= 3).sort((a, b) => b.total - a.total);
+      cobros = candidatos[0]?.eventos || [];
+    }
+    return [...new Set(cobros.map(e => e.fecha))].sort();
+  }
+
   function _corregirConSaldoReal(eventos, cuentasActivas, config) {
     const deltaDe = ev => (typeof ev.delta === 'number' ? ev.delta : (ev.tipo === 'ingreso' ? Math.abs(ev.cuantia) : -Math.abs(ev.cuantia)));
     // Saldo justo antes del primer evento: lo que dice la línea sin corregir.
     let saldo = eventos.length ? eventos[0].saldoAcum - deltaDe(eventos[0]) : _anclaSaldo(cuentasActivas, config).saldo;
 
-    // Puntos de corrección: por mes, la última fecha con algún saldo real.
+    // Puntos de corrección. Con nómina (o un ingreso mensual que haga de
+    // sueldo), UNO por ciclo de cobro: el último saldo real entre un cobro y el
+    // siguiente, dejando unos días de margen a cada lado. Corregir justo antes
+    // del cobro, o el día en que la nómina real se retrasa o se adelanta un día
+    // respecto a la prevista, comparaba un saldo «sin nómina» con una previsión
+    // «con nómina» (o al revés): la línea daba un salto de una nómina entera
+    // y lo devolvía al cobrar. Sin nada que parezca un sueldo, como antes: el
+    // último saldo real de cada mes.
     const primero = eventos.length ? eventos[0].fecha : config.dashboardStart;
-    const ultimoDelMes = {};
+    const fechasReales = new Set();
     for (const a of cuentasActivas) {
       const fechas = (a.historicoSaldos || []).map(h => h.fecha);
       if (a.fechaInicialSaldo) fechas.push(a.fechaInicialSaldo);
-      for (const f of fechas) {
-        if (!f || f < primero || f > config.dashboardEnd) continue;
+      for (const f of fechas) if (f && f >= primero && f <= config.dashboardEnd) fechasReales.add(f);
+    }
+    const reales = [...fechasReales].sort();
+    const cobros = _fechasDeCobro(eventos);
+    const elegidas = [];
+    if (cobros.length > 0) {
+      for (let i = 0; i < cobros.length; i++) {
+        const desde = _sumarDiasISO(cobros[i], MARGEN_COBRO_DIAS);
+        const hasta = i + 1 < cobros.length ? _sumarDiasISO(cobros[i + 1], -MARGEN_COBRO_DIAS) : config.dashboardEnd;
+        const enCiclo = reales.filter(f => f >= desde && f <= hasta);
+        if (enCiclo.length) elegidas.push(enCiclo[enCiclo.length - 1]);
+      }
+    } else {
+      const ultimoDelMes = {};
+      for (const f of reales) {
         const mes = f.slice(0, 7);
         if (!ultimoDelMes[mes] || f > ultimoDelMes[mes]) ultimoDelMes[mes] = f;
       }
+      elegidas.push(...Object.values(ultimoDelMes));
     }
-    const puntos = Object.values(ultimoDelMes).sort()
+    const puntos = [...new Set(elegidas)].sort()
       .map(f => ({ fecha: f, saldo: cuentasActivas.reduce((s, a) => s + saldoEnFecha(a, f), 0) }));
 
     const out = [];
