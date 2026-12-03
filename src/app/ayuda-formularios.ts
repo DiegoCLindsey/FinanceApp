@@ -250,7 +250,7 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
       campo(
         'estilo-auto',
         'Automático según el sol',
-        'Cambia solo a día cuando sale el sol y a noche cuando se pone, como los mapas. El lugar se estima por la zona horaria; con «Usar mi ubicación exacta» se afina.',
+        'Sigue al sol, como los mapas: amanecer (tonos cálidos y claros) al clarear, día con el sol alto, atardecer (cálidos y oscuros) cuando baja y noche al oscurecer. Cada cambio es un fundido suave. El lugar se estima por la zona horaria; con «Usar mi ubicación exacta» se afina.',
       ),
       zona(
         '[data-estilo-tono]',
@@ -263,6 +263,8 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
         'Tono a medida',
         'Cualquier color del círculo. Si se parece al rojo o al ámbar de los avisos, te lo dice: podría confundirse.',
       ),
+      campo('estilo-saturacion', 'Saturación', 'Menos: colores más apagados y sobrios. Más: más vivos.'),
+      campo('estilo-brillo', 'Brillo', 'Aclara u oscurece el color de los botones. El texto encima siempre se sigue leyendo.'),
       zona('[data-estilo-preview]', 'Vista previa', 'Así se verá. Nada cambia en la aplicación hasta que pulsas «Guardar».'),
       zona('[data-estilo-restablecer]', 'Restablecer', 'Vuelve a noche y menta, el estilo original.'),
     ],

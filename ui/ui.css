@@ -271,3 +271,14 @@ details[open] .form-advanced-summary::before { transform: rotate(90deg); }
 
 .estilo-sol { margin-top: 6px; line-height: 1.5; color: var(--text2); }
 .estilo-modo:disabled { cursor: default; opacity: 0.75; }
+
+/* ── Velo de la transición «atardecer» (src/ui/tema.ts) ─────────────────────
+   Una capa cálida que aparece y se va mientras los colores se funden: dorado
+   y rosa al oscurecer, melocotón y celeste al aclarar. */
+.tema-velo { position: fixed; inset: 0; z-index: 9990; pointer-events: none; opacity: 0; mix-blend-mode: soft-light; animation: tema-velo 1.3s ease forwards; }
+.tema-velo--anochece { background: linear-gradient(180deg, #ff9a3c 0%, #c2416b 65%, #3b2a6b 100%); }
+.tema-velo--amanece { background: linear-gradient(0deg, #ffb36b 0%, #ffd9a0 55%, #bfe3ff 100%); }
+@keyframes tema-velo { 0% { opacity: 0; } 45% { opacity: 0.9; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tema-velo { display: none; } }
+/* Saturación y brillo del editor de estilo: deslizador sobrio con el acento. */
+.estilo-rango { width: 100%; accent-color: var(--accent); margin: 6px 0 2px; }

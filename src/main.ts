@@ -57,7 +57,15 @@ import { createGating } from './ui/gating';
 import { instalarDeshacer } from './ui/deshacer';
 import { instalarBuscador } from './ui/buscador';
 import { instalarTours } from './ui/tour';
-import { aplicarEstilo, instalarEditorEstilo, modoEfectivo, normalizarEstilo, vigilarSol, type Estilo } from './ui/tema';
+import {
+  aplicarEstilo,
+  instalarEditorEstilo,
+  modoEfectivo,
+  msHastaFinDeTransicion,
+  normalizarEstilo,
+  vigilarSol,
+  type Estilo,
+} from './ui/tema';
 import { TOURS } from './app/tours';
 import { AYUDAS_FORMULARIO, AYUDA_FORMULARIO_GENERICA } from './app/ayuda-formularios';
 import { instalarCamposFecha } from './ui/campos-fecha';
@@ -398,20 +406,36 @@ function bootstrap(): FinanceAppNamespace {
   // ha puesto el script del <head> con lo último que se usó en este navegador.
   const estiloGuardado = (): Estilo => normalizarEstilo(store.get('config').estilo);
   let estiloAplicado = '';
+  let arrancado = false;
   const aplicarEstiloSiCambia = () => {
     const guardado = store.get('config').estilo;
     if (!guardado || typeof document === 'undefined') return;
     const e = normalizarEstilo(guardado);
     // Con el automático, la clave lleva el modo que toca ahora: al salir o
     // ponerse el sol cambia, y eso es lo que hace repintar.
-    const clave = `${modoEfectivo(e)}:${e.tono}:${e.automatico ? 'auto' : ''}:${e.ubicacion?.lat ?? ''},${e.ubicacion?.lon ?? ''}`;
+    const clave = [
+      modoEfectivo(e),
+      e.tono,
+      e.saturacion ?? 100,
+      e.brillo ?? 0,
+      e.automatico ? 'auto' : '',
+      `${e.ubicacion?.lat ?? ''},${e.ubicacion?.lon ?? ''}`,
+    ].join(':');
     if (clave === estiloAplicado) return;
+    // La primera vez (al cargar) sin animación; después, cada cambio de modo
+    // (a mano o porque sale o se pone el sol) lleva la del atardecer.
     estiloAplicado = clave;
-    aplicarEstilo(e);
-    // Las gráficas leen el color al pintar: hay que repintarlas.
-    (globalThis as { Router?: { rerender?: () => void } }).Router?.rerender?.();
+    aplicarEstilo(e, document, { transicion: arrancado });
+    // Las gráficas leen el color al pintar: hay que repintarlas. Si hay
+    // transición en curso, al acabar: repintarlas a mitad las dejaría con los
+    // colores de entonces.
+    const repintar = () => (globalThis as { Router?: { rerender?: () => void } }).Router?.rerender?.();
+    const espera = msHastaFinDeTransicion();
+    if (espera > 0) setTimeout(repintar, espera + 30);
+    else repintar();
   };
   aplicarEstiloSiCambia();
+  arrancado = true;
   // Modo automático: cambia solo al salir y ponerse el sol.
   const sol = typeof window !== 'undefined' ? vigilarSol(aplicarEstiloSiCambia, () => store.get('config').estilo) : null;
   store.subscribe((clave) => {

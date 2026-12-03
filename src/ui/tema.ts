@@ -25,15 +25,37 @@
 // está el dispositivo, noche el resto (core/sol). Sin pedir permisos, el lugar
 // se estima por la zona horaria; la ubicación exacta solo si se pide a mano.
 
-import { esDeDia, horasSol, proximoCambio, ubicacionPorZona, zonaDelDispositivo, type Coordenadas } from '@/core/sol';
+import { faseSol, limitesFases, proximoCambio, ubicacionPorZona, zonaDelDispositivo, type Coordenadas } from '@/core/sol';
 
+/** Los modos que se eligen a mano. */
 export type ModoEstilo = 'noche' | 'dia';
+/**
+ * Los que se pintan: además, el amanecer y el atardecer, que solo pone el modo
+ * automático (core/sol, faseSol). El amanecer es un modo claro y cálido; el
+ * atardecer, uno oscuro y cálido.
+ */
+export type ModoVisual = ModoEstilo | 'amanecer' | 'atardecer';
+/** Los modos claros (fondo claro, texto oscuro). */
+export const esClaro = (m: ModoVisual) => m === 'dia' || m === 'amanecer';
+/** Los colores de un modo concreto: lo que reciben variablesDe, acentoDe y el favicon. */
+export interface EstiloVisual {
+  modo: ModoVisual;
+  tono: number;
+  /** Saturación del acento, en % del normal (100 = como siempre). */
+  saturacion?: number;
+  /** Brillo del acento: puntos de luminosidad sobre el normal (0 = como siempre). */
+  brillo?: number;
+}
 export interface Estilo {
   /** Modo elegido a mano. Con `automatico`, lo decide el sol y este no se usa. */
   modo: ModoEstilo;
   /** Tono del acento, en grados (0-359) del círculo cromático. */
   tono: number;
-  /** Día y noche según la salida y la puesta del sol. */
+  /** Saturación del acento, en % del normal (40–130; 100 = como siempre). */
+  saturacion?: number;
+  /** Brillo del acento, en puntos de luminosidad (−15…+15; 0 = como siempre). */
+  brillo?: number;
+  /** Noche, amanecer, día y atardecer según el sol. */
   automatico?: boolean;
   /**
    * Ubicación exacta, si se pidió (redondeada a 0,1°, unos 10 km: para la hora
@@ -64,7 +86,7 @@ export const PALETAS: { nombre: string; tono: number }[] = [
 
 // Lo que cambia entre modos, aparte del acento. Noche son los valores de
 // common/variables.css tal cual.
-const BASE: Record<ModoEstilo, Record<string, string>> = {
+const BASE: Record<ModoVisual, Record<string, string>> = {
   noche: {
     '--ink-900': '#070b12',
     '--ink-850': '#0b111c',
@@ -115,6 +137,58 @@ const BASE: Record<ModoEstilo, Record<string, string>> = {
     '--shadow': '0 18px 44px -24px rgba(14, 32, 48, 0.35)',
     '--aurora-opacidad': '0.16',
   },
+  // Amanecer: claro y cálido, la luz dorada de primera hora.
+  amanecer: {
+    '--ink-900': '#fbf2ea',
+    '--ink-850': '#f5e7dc',
+    '--ink-800': '#fffaf5',
+    '--ink-700': '#eedbcc',
+    '--contrast-rgb': '70, 38, 24',
+    '--surface': 'rgba(255, 250, 245, 0.72)',
+    '--surface-strong': 'rgba(70, 38, 24, 0.06)',
+    '--hairline': 'rgba(70, 38, 24, 0.14)',
+    '--hairline-soft': 'rgba(70, 38, 24, 0.09)',
+    '--chrome': 'rgba(255, 247, 240, 0.94)',
+    '--text': '#26170f',
+    '--text2': '#5e4536',
+    '--text3': '#8c6f5f',
+    '--red': '#c63f2e',
+    '--red-dim': 'rgba(198, 63, 46, 0.11)',
+    '--yellow': '#9b6100',
+    '--yellow-dim': 'rgba(155, 97, 0, 0.12)',
+    '--blue': '#0b7d99',
+    '--blue-dim': 'rgba(11, 125, 153, 0.11)',
+    '--violet': '#7246c6',
+    '--violet-dim': 'rgba(114, 70, 198, 0.11)',
+    '--shadow': '0 18px 44px -24px rgba(70, 38, 24, 0.35)',
+    '--aurora-opacidad': '0.22',
+  },
+  // Atardecer: oscuro y cálido, el violeta y el rosa de después de la puesta.
+  atardecer: {
+    '--ink-900': '#170e1d',
+    '--ink-850': '#1e1326',
+    '--ink-800': '#28192f',
+    '--ink-700': '#36233f',
+    '--contrast-rgb': '255, 234, 222',
+    '--surface': 'rgba(255, 234, 222, 0.05)',
+    '--surface-strong': 'rgba(255, 234, 222, 0.08)',
+    '--hairline': 'rgba(255, 234, 222, 0.12)',
+    '--hairline-soft': 'rgba(255, 234, 222, 0.07)',
+    '--chrome': 'rgba(30, 19, 38, 0.94)',
+    '--text': '#fbeee5',
+    '--text2': '#d7bab0',
+    '--text3': '#a4858b',
+    '--red': '#ff7b6b',
+    '--red-dim': 'rgba(255, 123, 107, 0.14)',
+    '--yellow': '#ffb84d',
+    '--yellow-dim': 'rgba(255, 184, 77, 0.14)',
+    '--blue': '#5cc7de',
+    '--blue-dim': 'rgba(92, 199, 222, 0.14)',
+    '--violet': '#c6a4ff',
+    '--violet-dim': 'rgba(198, 164, 255, 0.14)',
+    '--shadow': '0 22px 60px -24px rgba(0, 0, 0, 0.85)',
+    '--aurora-opacidad': '0.34',
+  },
 };
 
 // ── Color ──────────────────────────────────────────────────────────────────
@@ -152,6 +226,10 @@ export function normalizarEstilo(e: Partial<Estilo> | null | undefined): Estilo 
   const t = Number(e?.tono);
   const tono = Number.isFinite(t) ? ((Math.round(t) % 360) + 360) % 360 : ESTILO_DEFECTO.tono;
   const out: Estilo = { modo, tono };
+  const sat = Number(e?.saturacion);
+  if (Number.isFinite(sat) && Math.round(sat) !== 100) out.saturacion = Math.max(40, Math.min(130, Math.round(sat)));
+  const bri = Number(e?.brillo);
+  if (Number.isFinite(bri) && Math.round(bri) !== 0) out.brillo = Math.max(-15, Math.min(15, Math.round(bri)));
   if (e?.automatico) out.automatico = true;
   const u = e?.ubicacion;
   if (u && Number.isFinite(u.lat) && Number.isFinite(u.lon) && Math.abs(u.lat) <= 90 && Math.abs(u.lon) <= 180) {
@@ -172,32 +250,51 @@ export function lugarDe(estilo: Estilo): Coordenadas & { exacta: boolean; zona?:
   return { lat: aprox.lat, lon: aprox.lon, exacta: false, zona };
 }
 
-/** El modo que toca ahora: el elegido, o el que dice el sol si es automático. */
-export function modoEfectivo(estilo: Estilo, ahora: Date = new Date()): ModoEstilo {
+/** El modo que toca ahora: el elegido, o la fase del sol si es automático. */
+export function modoEfectivo(estilo: Estilo, ahora: Date = new Date()): ModoVisual {
   const e = normalizarEstilo(estilo);
   if (!e.automatico) return e.modo;
-  return esDeDia(ahora, lugarDe(e)) ? 'dia' : 'noche';
+  return faseSol(ahora, lugarDe(e));
 }
 
-/** El estilo tal cual se pinta ahora (con el modo que toca). */
-export const estiloEfectivo = (estilo: Estilo, ahora: Date = new Date()): Estilo => ({
-  ...normalizarEstilo(estilo),
-  modo: modoEfectivo(estilo, ahora),
-});
+/** Los colores tal cual se pintan ahora (con el modo que toca). */
+export const estiloEfectivo = (estilo: Estilo, ahora: Date = new Date()): EstiloVisual => {
+  const e = normalizarEstilo(estilo);
+  return { modo: modoEfectivo(e, ahora), tono: e.tono, saturacion: e.saturacion, brillo: e.brillo };
+};
+
+/** Validar un EstiloVisual (conserva amanecer y atardecer, que normalizarEstilo no admite). */
+function normalizarVisual(v: EstiloVisual): Required<Omit<EstiloVisual, 'saturacion' | 'brillo'>> & EstiloVisual {
+  const base = normalizarEstilo({ modo: 'noche', tono: v.tono, saturacion: v.saturacion, brillo: v.brillo });
+  const modo: ModoVisual = (['noche', 'dia', 'amanecer', 'atardecer'] as const).includes(v.modo as never) ? v.modo : 'noche';
+  return { ...base, modo };
+}
+
+export const NOMBRE_MODO: Record<ModoVisual, string> = { noche: 'noche', dia: 'día', amanecer: 'amanecer', atardecer: 'atardecer' };
 
 const horaCorta = (d: Date) => d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
-/** «Ahora es de día · el sol se pone a las 17:51», para el editor. */
+/** «Ahora: atardecer · anochece a las 18:31», para el editor. */
 export function resumenSol(estilo: Estilo, ahora: Date = new Date()): string {
   const lugar = lugarDe(estilo);
-  const modo = esDeDia(ahora, lugar) ? 'dia' : 'noche';
+  const fase = faseSol(ahora, lugar);
   const siguiente = proximoCambio(ahora, lugar);
+  const que: Record<typeof fase, string> = {
+    noche: 'empieza a amanecer',
+    amanecer: 'es pleno día',
+    dia: 'empieza a atardecer',
+    atardecer: 'anochece',
+  };
   const cuando = siguiente
-    ? `${modo === 'dia' ? 'el sol se pone' : 'sale el sol'} a las ${horaCorta(siguiente)}`
-    : modo === 'dia'
+    ? `${que[fase]} a las ${horaCorta(siguiente)}`
+    : fase === 'dia'
       ? 'sol de medianoche: no se pone en días'
       : 'noche polar: no sale en días';
-  return `Ahora es de ${modo === 'dia' ? 'día' : 'noche'} · ${cuando}`;
+  const l = limitesFases(ahora, lugar);
+  const tramos = l
+    ? ` (hoy: amanecer ${horaCorta(l.alba)}–${horaCorta(l.diaDesde)}, atardecer ${horaCorta(l.diaHasta)}–${horaCorta(l.ocaso)})`
+    : '';
+  return `Ahora: ${NOMBRE_MODO[fase]} · ${cuando}${tramos}`;
 }
 
 /** De dónde sale el lugar, en palabras. */
@@ -262,9 +359,15 @@ export function vigilarSol(
 const minutosDelDia = (d: Date) => d.getHours() * 60 + d.getMinutes();
 
 /** Los colores del acento para un tono y un modo. */
-export function acentoDe({ modo, tono }: Estilo): { acento: string; pareja: string; texto: string; rgb: RGB } {
+export function acentoDe(visual: EstiloVisual): { acento: string; pareja: string; texto: string; rgb: RGB } {
+  const { modo, tono } = visual;
+  const claro = esClaro(modo);
+  // Saturación (en % del normal) y brillo (puntos de luminosidad de partida).
+  const fs = (visual.saturacion ?? 100) / 100;
+  const db = visual.brillo ?? 0;
+  const sat = (s: number) => Math.max(8, Math.min(100, s * fs));
   // El estilo de siempre, al píxel: redondear el HSL movería el último dígito.
-  if (modo === 'noche' && tono === ESTILO_DEFECTO.tono) {
+  if (modo === 'noche' && tono === ESTILO_DEFECTO.tono && fs === 1 && db === 0) {
     return { acento: '#2ee6a8', pareja: '#13c4e0', texto: '#04241c', rgb: [46, 230, 168] };
   }
   // Noche: los valores HSL exactos de menta (#2ee6a8) y cian (#13c4e0).
@@ -276,21 +379,23 @@ export function acentoDe({ modo, tono }: Estilo): { acento: string; pareja: stri
   // lea con un contraste de al menos 4,5:1. El tono no se toca.
   const oscuro = hslARgb(tono + 5, 80, 8);
   const blanco: RGB = [255, 255, 255];
-  const sobre = modo === 'dia' ? blanco : oscuro;
-  let luz = modo === 'dia' ? 32 : 54;
-  let rgb = hslARgb(tono, modo === 'dia' ? 78 : 79, luz);
+  const sobre = claro ? blanco : oscuro;
+  // El brillo mueve el punto de partida; el contraste del texto de los
+  // botones manda siempre (el bucle de abajo lo corrige si hace falta).
+  let luz = (claro ? 32 : 54) + db;
+  let rgb = hslARgb(tono, sat(claro ? 78 : 79), luz);
   while (contraste(rgb, sobre) < 4.5 && luz > 14 && luz < 80) {
-    luz += modo === 'dia' ? -1 : 1;
-    rgb = hslARgb(tono, modo === 'dia' ? 78 : 79, luz);
+    luz += claro ? -1 : 1;
+    rgb = hslARgb(tono, sat(claro ? 78 : 79), luz);
   }
   // La pareja acompaña: misma distancia de luminosidad que en el original.
-  let luzPareja = luz + (modo === 'dia' ? 4 : -6);
-  let pareja = hslARgb(tono + PAREJA, modo === 'dia' ? 82 : 84, luzPareja);
-  // De día el texto blanco cae encima de la pareja (ver `degradado`): también
-  // ella tiene que dejarlo leer.
-  while (modo === 'dia' && contraste(pareja, sobre) < 4.5 && luzPareja > 14) {
+  let luzPareja = luz + (claro ? 4 : -6);
+  let pareja = hslARgb(tono + PAREJA, sat(claro ? 82 : 84), luzPareja);
+  // En los modos claros el texto blanco cae encima de la pareja (ver
+  // `degradado`): también ella tiene que dejarlo leer.
+  while (claro && contraste(pareja, sobre) < 4.5 && luzPareja > 14) {
     luzPareja -= 1;
-    pareja = hslARgb(tono + PAREJA, 82, luzPareja);
+    pareja = hslARgb(tono + PAREJA, sat(82), luzPareja);
   }
   return { acento: hex(rgb), pareja: hex(pareja), texto: hex(sobre), rgb };
 }
@@ -300,13 +405,13 @@ export function acentoDe({ modo, tono }: Estilo): { acento: string; pareja: stri
  * pareja, como siempre. De día se invierte: la pareja es la parte más
  * luminosa, y así queda donde empieza el texto («+ Nuevo…», la «F»).
  */
-export function degradado(modo: ModoEstilo, acento: string, pareja: string): string {
-  return modo === 'dia' ? `linear-gradient(105deg, ${pareja}, ${acento})` : `linear-gradient(105deg, ${acento}, ${pareja})`;
+export function degradado(modo: ModoVisual, acento: string, pareja: string): string {
+  return esClaro(modo) ? `linear-gradient(105deg, ${pareja}, ${acento})` : `linear-gradient(105deg, ${acento}, ${pareja})`;
 }
 
 /** Todas las variables CSS de un estilo. */
-export function variablesDe(estilo: Estilo): Record<string, string> {
-  const e = normalizarEstilo(estilo);
+export function variablesDe(estilo: EstiloVisual): Record<string, string> {
+  const e = normalizarVisual(estilo);
   const { acento, pareja, texto, rgb } = acentoDe(e);
   const [r, g, b] = rgb;
   const base = BASE[e.modo];
@@ -350,11 +455,11 @@ export function avisoDeTono(tono: number): string | null {
  * menú. La F va dibujada con rectángulos y no con texto: un favicon no carga
  * fuentes, y con la del sistema cada navegador la pintaría distinta.
  */
-export function faviconSvg(estilo: Estilo): string {
-  const e = normalizarEstilo(estilo);
+export function faviconSvg(estilo: EstiloVisual): string {
+  const e = normalizarVisual(estilo);
   const { acento, pareja, texto } = acentoDe(e);
-  // Mismo sentido que el degradado de la interfaz (de día, invertido).
-  const [desde, hasta] = e.modo === 'dia' ? [pareja, acento] : [acento, pareja];
+  // Mismo sentido que el degradado de la interfaz (en los modos claros, invertido).
+  const [desde, hasta] = esClaro(e.modo) ? [pareja, acento] : [acento, pareja];
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
     `<defs><linearGradient id="g" x1="0" y1="0.4" x2="1" y2="0.6">` +
@@ -366,36 +471,87 @@ export function faviconSvg(estilo: Estilo): string {
   );
 }
 
-export const faviconDataUrl = (estilo: Estilo) => `data:image/svg+xml,${encodeURIComponent(faviconSvg(estilo))}`;
+export const faviconDataUrl = (estilo: EstiloVisual) => `data:image/svg+xml,${encodeURIComponent(faviconSvg(estilo))}`;
 
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
-export function aplicarEstilo(estilo: Estilo, doc: Document = document): void {
+// ── Transición «atardecer» ───────────────────────────────────────────────────
+// Al cambiar de modo (a mano o porque el sol ha salido o se ha puesto), los
+// colores se funden durante 1,3 s pasando por un velo cálido: dorado y rosa al
+// oscurecer, melocotón y celeste al aclarar. Los colores del tema están
+// registrados como <color> (common/variables.css, @property), así que se
+// interpolan solos con la transición del <html>; el velo es una capa encima.
+
+export const DURACION_TRANSICION_MS = 1300;
+
+function transicionAtardecer(doc: Document, haciaOscuro: boolean): void {
+  const win = doc.defaultView;
+  if (!win || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const raiz = doc.documentElement;
+  raiz.classList.add('tema-en-transicion');
+  doc.getElementById('tema-velo')?.remove();
+  const velo = doc.createElement('div');
+  velo.id = 'tema-velo';
+  velo.className = haciaOscuro ? 'tema-velo tema-velo--anochece' : 'tema-velo tema-velo--amanece';
+  velo.setAttribute('aria-hidden', 'true');
+  doc.body?.appendChild(velo);
+  win.setTimeout(() => {
+    raiz.classList.remove('tema-en-transicion');
+    velo.remove();
+  }, DURACION_TRANSICION_MS + 50);
+}
+
+/** Si el último aplicarEstilo cambió de modo, con transición: quien repinte lienzos (gráficas) espera a que acabe. */
+let ultimoCambioConTransicion = 0;
+export const msHastaFinDeTransicion = () => Math.max(0, ultimoCambioConTransicion + DURACION_TRANSICION_MS - Date.now());
+
+export function aplicarEstilo(estilo: Estilo, doc: Document = document, opciones: { transicion?: boolean } = {}): void {
   const guardado = normalizarEstilo(estilo);
   const e = estiloEfectivo(guardado);
   const vars = variablesDe(e);
   const raiz = doc.documentElement;
+  // Sin data-tema (primera visita, sin espejo) se ve el de la hoja de estilos,
+  // que es el de noche; solo cuenta como «cambio» si lo pide quien llama.
+  const anterior = (raiz.dataset.tema ?? (opciones.transicion ? 'noche' : undefined)) as ModoVisual | undefined;
+  const cambia = !!anterior && anterior !== e.modo;
+  if (cambia && opciones.transicion !== false) {
+    // Hacia un modo oscuro (atardecer, noche), el velo del anochecer; hacia uno claro, el del amanecer.
+    transicionAtardecer(doc, !esClaro(e.modo));
+    ultimoCambioConTransicion = Date.now();
+  }
   for (const [k, v] of Object.entries(vars)) raiz.style.setProperty(k, v);
   raiz.dataset.tema = e.modo;
-  raiz.style.colorScheme = e.modo === 'dia' ? 'light' : 'dark';
+  const esquema = esClaro(e.modo) ? 'light' : 'dark';
+  raiz.style.colorScheme = esquema;
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--ink-900']);
-  doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', e.modo === 'dia' ? 'light' : 'dark');
+  doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', esquema);
   const favicon = faviconDataUrl(e);
   doc.querySelector('link[rel="icon"]')?.setAttribute('href', favicon);
   try {
     // El espejo para el primer pintado: las variables ya calculadas, para que
-    // el script del <head> no tenga que repetir estas cuentas.
-    // Con el automático, también los dos juegos y las horas del sol de hoy: el
-    // script del <head> elige uno según la hora, antes de que cargue nada.
+    // el script del <head> no tenga que repetir estas cuentas. Con el
+    // automático, también los cuatro juegos y los límites de las fases de hoy
+    // (en minutos del día): el script elige uno según la hora.
     let auto: Record<string, unknown> | undefined;
     if (guardado.automatico) {
-      const h = horasSol(new Date(), lugarDe(guardado));
-      const dia = { ...guardado, modo: 'dia' as const };
-      const noche = { ...guardado, modo: 'noche' as const };
+      const l = limitesFases(new Date(), lugarDe(guardado));
+      const juego = (modo: ModoVisual) => {
+        const v = { ...e, modo };
+        return { vars: variablesDe(v), favicon: faviconDataUrl(v) };
+      };
       auto = {
-        ...(h.tipo === 'normal' ? { salida: minutosDelDia(h.salida), puesta: minutosDelDia(h.puesta) } : { siempre: h.modo }),
-        dia: { vars: variablesDe(dia), favicon: faviconDataUrl(dia) },
-        noche: { vars: variablesDe(noche), favicon: faviconDataUrl(noche) },
+        ...(l
+          ? {
+              alba: minutosDelDia(l.alba),
+              diaDesde: minutosDelDia(l.diaDesde),
+              diaHasta: minutosDelDia(l.diaHasta),
+              ocaso: minutosDelDia(l.ocaso),
+            }
+          : { siempre: e.modo }),
+        dia: juego('dia'),
+        noche: juego('noche'),
+        amanecer: juego('amanecer'),
+        atardecer: juego('atardecer'),
       };
     }
     doc.defaultView?.localStorage.setItem(CLAVE_ESPEJO, JSON.stringify({ estilo: e, vars, favicon, auto }));
@@ -430,7 +586,7 @@ const estiloVars = (vars: Record<string, string>) =>
     .join(';');
 
 /** La vista previa: una pantalla en miniatura pintada con las variables del estilo candidato. */
-export function vistaPreviaHtml(estilo: Estilo): string {
+export function vistaPreviaHtml(estilo: EstiloVisual): string {
   const vars = variablesDe(estilo);
   return `<div class="estilo-preview" data-estilo-preview style="${estiloVars(vars)}">
     <div class="estilo-preview-barra">
@@ -488,7 +644,7 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
           Elige el modo y el color de la aplicación. La vista previa cambia al momento; nada se aplica hasta que guardas.
         </p>
         <div class="form-group">
-          <span class="form-label" id="estilo-modo-etq">Modo${auto ? ' · lo decide el sol' : ''}</span>
+          <span class="form-label" id="estilo-modo-etq">Modo${auto ? ` · lo decide el sol (ahora: ${NOMBRE_MODO[efectivo.modo]})` : ''}</span>
           <div class="estilo-modos" role="radiogroup" aria-labelledby="estilo-modo-etq">
             ${(['noche', 'dia'] as ModoEstilo[])
               .map(
@@ -517,7 +673,7 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
                      }
                    </div>
                    ${avisoUbicacion ? `<div class="mt-4" style="color:var(--yellow)">${avisoUbicacion}</div>` : ''}`
-                : `<span style="color:var(--text3)">Como en los mapas: claro mientras hay sol y oscuro cuando se pone, según dónde estés. Sin permisos: basta con la zona horaria.</span>`
+                : `<span style="color:var(--text3)">Como en los mapas: amanecer, día, atardecer y noche según el sol donde estés. Sin permisos: basta con la zona horaria.</span>`
             }
           </div>
         </div>
@@ -525,7 +681,7 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
           <span class="form-label" id="estilo-paleta-etq">Paleta</span>
           <div class="estilo-paletas" role="radiogroup" aria-labelledby="estilo-paleta-etq">
             ${PALETAS.map((p) => {
-              const { acento, pareja } = acentoDe({ modo: efectivo.modo, tono: p.tono });
+              const { acento, pareja } = acentoDe({ ...efectivo, tono: p.tono });
               const activa = borrador.tono === p.tono;
               return `<button type="button" class="estilo-paleta${activa ? ' activa' : ''}" role="radio" aria-checked="${activa}"
                 data-estilo-tono="${p.tono}" title="${p.nombre}" aria-label="${p.nombre}">
@@ -536,8 +692,22 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
         <div class="form-group mt-8">
           <label class="form-label" for="estilo-tono">Tono a medida · <span data-estilo-grados>${borrador.tono}°</span></label>
           <input type="range" id="estilo-tono" class="estilo-tono" min="0" max="359" step="1" value="${borrador.tono}"
-            style="--tono-modo:${efectivo.modo === 'dia' ? '32%' : '54%'}"/>
+            style="--tono-modo:${esClaro(efectivo.modo) ? '32%' : '54%'}"/>
           <div class="text-sm mt-4" data-estilo-aviso style="color:var(--yellow);min-height:1.2em">${aviso ?? ''}</div>
+        </div>
+        <div class="grid-2 mt-8" style="gap:12px">
+          <div class="form-group">
+            <label class="form-label" for="estilo-saturacion">Saturación · <span data-estilo-sat>${borrador.saturacion ?? 100} %</span></label>
+            <input type="range" id="estilo-saturacion" class="estilo-rango" min="40" max="130" step="5" value="${borrador.saturacion ?? 100}"
+              aria-describedby="estilo-sat-ayuda"/>
+            <div class="text-sm" id="estilo-sat-ayuda" style="color:var(--text3)">Menos: tonos apagados, más sobrios. Más: más vivos.</div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="estilo-brillo">Brillo · <span data-estilo-bri>${(borrador.brillo ?? 0) > 0 ? '+' : ''}${borrador.brillo ?? 0}</span></label>
+            <input type="range" id="estilo-brillo" class="estilo-rango" min="-15" max="15" step="1" value="${borrador.brillo ?? 0}"
+              aria-describedby="estilo-bri-ayuda"/>
+            <div class="text-sm" id="estilo-bri-ayuda" style="color:var(--text3)">Más claro u oscuro; el texto de los botones siempre se lee.</div>
+          </div>
         </div>
         <div class="form-group mt-8">
           <span class="form-label">Vista previa</span>
@@ -558,6 +728,16 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
       if (host) host.innerHTML = vistaPreviaHtml(estiloEfectivo(borrador));
       const grados = content.querySelector('[data-estilo-grados]');
       if (grados) grados.textContent = `${borrador.tono}°`;
+      const satEl = content.querySelector('[data-estilo-sat]');
+      if (satEl) satEl.textContent = `${borrador.saturacion ?? 100} %`;
+      const briEl = content.querySelector('[data-estilo-bri]');
+      if (briEl) briEl.textContent = `${(borrador.brillo ?? 0) > 0 ? '+' : ''}${borrador.brillo ?? 0}`;
+      // Las muestras de la paleta, con la saturación y el brillo elegidos.
+      content.querySelectorAll<HTMLElement>('[data-estilo-tono] span').forEach((sp) => {
+        const tono = Number((sp.parentElement as HTMLElement).dataset.estiloTono);
+        const { acento, pareja } = acentoDe({ ...estiloEfectivo(borrador), tono });
+        sp.style.background = `linear-gradient(105deg,${acento},${pareja})`;
+      });
       const aviso = content.querySelector('[data-estilo-aviso]');
       if (aviso) aviso.textContent = avisoDeTono(borrador.tono) ?? '';
       content.querySelectorAll<HTMLElement>('[data-estilo-tono]').forEach((b) => {
@@ -597,7 +777,7 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
       } else if (t.closest('[data-estilo-guardar]')) {
         const final = normalizarEstilo(borrador);
         deps.guardar(final);
-        aplicarEstilo(final, doc);
+        aplicarEstilo(final, doc, { transicion: true });
         cerrar();
       }
     });
@@ -633,8 +813,10 @@ export function instalarEditorEstilo(deps: DepsEditorEstilo): { abrir: () => voi
 
     content.addEventListener('input', (ev) => {
       const t = ev.target as HTMLInputElement;
-      if (t.id !== 'estilo-tono') return;
-      borrador = { ...borrador, tono: Number(t.value) };
+      if (t.id === 'estilo-saturacion') borrador = { ...borrador, saturacion: Number(t.value) };
+      else if (t.id === 'estilo-brillo') borrador = { ...borrador, brillo: Number(t.value) };
+      else if (t.id === 'estilo-tono') borrador = { ...borrador, tono: Number(t.value) };
+      else return;
       refrescarPreview();
     });
 

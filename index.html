@@ -38,21 +38,25 @@
     // tema.ts deja aquí al lado las variables ya calculadas.
     try {
       var guardado = JSON.parse(localStorage.getItem('financeapp-estilo') || 'null');
-      // Modo automático: día entre la salida y la puesta del sol (las horas las
-      // dejó calculadas tema.ts; un día de diferencia apenas las mueve).
+      // Modo automático: noche, amanecer, día o atardecer según la hora (los
+      // límites de hoy los dejó calculados tema.ts, en minutos del día).
       var auto = guardado && guardado.auto;
       if (auto && auto.dia && auto.noche) {
         var ahora = new Date(), min = ahora.getHours() * 60 + ahora.getMinutes();
-        var esDia = auto.siempre ? auto.siempre === 'dia' : (min >= auto.salida && min < auto.puesta);
-        var elegido = esDia ? auto.dia : auto.noche;
+        var fase = auto.siempre ? auto.siempre
+          : min < auto.alba || min >= auto.ocaso ? 'noche'
+          : min < auto.diaDesde ? 'amanecer'
+          : min < auto.diaHasta ? 'dia' : 'atardecer';
+        var elegido = auto[fase] || (fase === 'amanecer' ? auto.dia : auto.noche);
         guardado.vars = elegido.vars; guardado.favicon = elegido.favicon;
-        guardado.estilo = { modo: esDia ? 'dia' : 'noche' };
+        guardado.estilo = { modo: fase };
       }
       if (guardado && guardado.vars) {
         var raiz = document.documentElement;
         for (var k in guardado.vars) raiz.style.setProperty(k, guardado.vars[k]);
-        raiz.dataset.tema = guardado.estilo && guardado.estilo.modo === 'dia' ? 'dia' : 'noche';
-        raiz.style.colorScheme = raiz.dataset.tema === 'dia' ? 'light' : 'dark';
+        var modoGuardado = guardado.estilo && guardado.estilo.modo;
+        raiz.dataset.tema = ['dia', 'amanecer', 'atardecer'].indexOf(modoGuardado) >= 0 ? modoGuardado : 'noche';
+        raiz.style.colorScheme = raiz.dataset.tema === 'dia' || raiz.dataset.tema === 'amanecer' ? 'light' : 'dark';
         var icono = document.querySelector('link[rel="icon"]');
         if (icono && guardado.favicon) icono.setAttribute('href', guardado.favicon);
       }

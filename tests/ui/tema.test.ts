@@ -227,18 +227,32 @@ describe('modo automático según el sol', () => {
     expect(normalizarEstilo({ modo: 'dia', tono: 10 })).toEqual({ modo: 'dia', tono: 10 });
   });
 
-  it('aplicado, pinta el modo que toca y deja en el espejo los dos juegos y las horas del sol', () => {
+  it('aplicado, pinta la fase que toca y deja en el espejo los cuatro juegos y los límites de hoy', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-03-10T23:00:00Z'));
     document.documentElement.removeAttribute('style');
+    delete document.documentElement.dataset.tema;
     localStorage.clear();
     aplicarEstilo({ modo: 'dia', tono: 208, automatico: true, ubicacion: MADRID });
     expect(document.documentElement.dataset.tema).toBe('noche');
     const espejo = JSON.parse(localStorage.getItem(CLAVE_ESPEJO) as string);
-    expect(espejo.auto.salida).toBeGreaterThan(5 * 60);
-    expect(espejo.auto.puesta).toBeGreaterThan(espejo.auto.salida);
-    expect(espejo.auto.dia.vars['--ink-900']).toBe('#f3f6fa');
-    expect(espejo.auto.noche.vars['--ink-900']).toBe('#070b12');
+    const a = espejo.auto;
+    expect(a.alba).toBeLessThan(a.diaDesde);
+    expect(a.diaDesde).toBeLessThan(a.diaHasta);
+    expect(a.diaHasta).toBeLessThan(a.ocaso);
+    expect(a.dia.vars['--ink-900']).toBe('#f3f6fa');
+    expect(a.noche.vars['--ink-900']).toBe('#070b12');
+    expect(a.amanecer.vars['--ink-900']).toBe('#fbf2ea');
+    expect(a.atardecer.vars['--ink-900']).toBe('#170e1d');
+  });
+
+  it('con el automático hay amanecer y atardecer, además de día y noche', () => {
+    const auto: Estilo = { modo: 'noche', tono: 160, automatico: true, ubicacion: MADRID };
+    // Madrid, 10 de marzo: sale el sol hacia las 6:40 UTC y se pone hacia las 18:20 UTC
+    expect(modoEfectivo(auto, new Date('2026-03-10T06:30:00Z'))).toBe('amanecer');
+    expect(modoEfectivo(auto, new Date('2026-03-10T12:00:00Z'))).toBe('dia');
+    expect(modoEfectivo(auto, new Date('2026-03-10T18:05:00Z'))).toBe('atardecer');
+    expect(modoEfectivo(auto, new Date('2026-03-10T22:00:00Z'))).toBe('noche');
   });
 
   it('el vigilante cambia el modo al ponerse el sol, sin esperar a nada más', () => {
@@ -289,7 +303,7 @@ describe('editor de estilo: automático', () => {
   it('al activarlo bloquea los botones de modo, dice si es de día o de noche y de dónde sale el lugar', () => {
     activarAuto();
     expect(q<HTMLButtonElement>('[data-estilo-modo="dia"]').disabled).toBe(true);
-    expect(q('[data-estilo-sol]').textContent).toMatch(/Ahora es de (día|noche)/);
+    expect(q('[data-estilo-sol]').textContent).toMatch(/Ahora: (noche|amanecer|día|atardecer)/);
     expect(q('[data-estilo-sol]').textContent).toMatch(/aproximada/);
     q('[data-estilo-guardar]').click();
     expect(guardado?.automatico).toBe(true);
@@ -335,5 +349,69 @@ describe('editor de estilo: automático', () => {
     expect(q<HTMLButtonElement>('[data-estilo-modo="dia"]').disabled).toBe(false);
     q('[data-estilo-guardar]').click();
     expect(guardado).toEqual(ESTILO_DEFECTO);
+  });
+});
+
+describe('amanecer y atardecer, transición, saturación y brillo', () => {
+  const rgbDe2 = (hex: string): [number, number, number] =>
+    [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+
+  it('las paletas de amanecer y atardecer se leen: texto sobre fondo y texto de los botones', () => {
+    for (const modo of ['amanecer', 'atardecer'] as const) {
+      const v = variablesDe({ modo, tono: 160 });
+      expect(contraste(rgbDe2(v['--text']), rgbDe2(v['--ink-900'])), modo).toBeGreaterThanOrEqual(7);
+      for (const { tono } of PALETAS) {
+        const { acento, texto } = acentoDe({ modo, tono });
+        expect(contraste(rgbDe2(acento), rgbDe2(texto)), `${modo} ${tono}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // Mismas variables que día y noche
+    expect(Object.keys(variablesDe({ modo: 'atardecer', tono: 1 })).sort()).toEqual(
+      Object.keys(variablesDe({ modo: 'noche', tono: 1 })).sort(),
+    );
+  });
+
+  it('al cambiar de modo hay transición (clase en <html> y velo cálido); sin cambio, no', () => {
+    document.documentElement.removeAttribute('style');
+    document.documentElement.dataset.tema = 'noche';
+    document.body.innerHTML = '';
+    aplicarEstilo({ modo: 'noche', tono: 160 });
+    expect(document.getElementById('tema-velo')).toBeNull();
+    aplicarEstilo({ modo: 'dia', tono: 160 });
+    expect(document.documentElement.classList.contains('tema-en-transicion')).toBe(true);
+    expect(document.getElementById('tema-velo')?.className).toContain('amanece');
+    aplicarEstilo({ modo: 'noche', tono: 160 });
+    expect(document.getElementById('tema-velo')?.className).toContain('anochece');
+  });
+
+  it('saturación y brillo: por defecto no cambian nada, se acotan, y el texto de los botones se sigue leyendo', () => {
+    expect(normalizarEstilo({ modo: 'noche', tono: 160, saturacion: 100, brillo: 0 })).toEqual({ modo: 'noche', tono: 160 });
+    expect(normalizarEstilo({ modo: 'noche', tono: 160, saturacion: 300, brillo: -40 })).toMatchObject({ saturacion: 130, brillo: -15 });
+    expect(acentoDe({ modo: 'noche', tono: 160 }).acento).toBe('#2ee6a8');
+    const apagado = acentoDe({ modo: 'noche', tono: 160, saturacion: 40 });
+    expect(apagado.acento).not.toBe('#2ee6a8');
+    for (const modo of ['noche', 'dia', 'amanecer', 'atardecer'] as const) {
+      for (const saturacion of [40, 130]) {
+        for (const brillo of [-15, 15]) {
+          const { acento, texto } = acentoDe({ modo, tono: 262, saturacion, brillo });
+          expect(contraste(rgbDe2(acento), rgbDe2(texto)), `${modo} s${saturacion} b${brillo}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('el editor tiene saturación y brillo, y la vista previa los usa', () => {
+    document.body.innerHTML = `<nav id="sidebar"><div class="sidebar-footer"><button id="btn-data-mgmt">x</button></div></nav>
+      <div id="modal-overlay" class="hidden"><div id="modal-box"><div id="modal-content"></div></div></div>`;
+    let guardado: Estilo | null = null;
+    instalarEditorEstilo({ actual: () => ESTILO_DEFECTO, guardar: (e) => (guardado = e) }).abrir();
+    const r = document.getElementById('estilo-brillo') as HTMLInputElement;
+    r.value = '10';
+    r.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(document.querySelector('[data-estilo-preview]')?.getAttribute('style')).toContain(
+      `--accent:${acentoDe({ modo: 'noche', tono: 160, brillo: 10 }).acento}`,
+    );
+    (document.querySelector('[data-estilo-guardar]') as HTMLElement).click();
+    expect(guardado).toEqual({ modo: 'noche', tono: 160, brillo: 10 });
   });
 });

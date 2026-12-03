@@ -85,3 +85,42 @@
   --shadow: 0 22px 60px -24px rgba(0, 0, 0, 0.85);
   --mobile-header-h: 56px;
 }
+
+/* ---- Transición entre modos (src/ui/tema.ts, «atardecer») ----
+   Los colores del tema registrados como <color>: así se pueden interpolar, y
+   todo lo que los usa —también degradados, sombras y bordes— se funde solo
+   mientras <html> lleva la clase tema-en-transicion. Los valores iniciales son
+   los del modo noche de arriba. */
+@property --ink-900 { syntax: '<color>'; inherits: true; initial-value: #070b12; }
+@property --ink-850 { syntax: '<color>'; inherits: true; initial-value: #0b111c; }
+@property --ink-800 { syntax: '<color>'; inherits: true; initial-value: #111a28; }
+@property --ink-700 { syntax: '<color>'; inherits: true; initial-value: #182436; }
+@property --surface { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.045); }
+@property --surface-strong { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.075); }
+@property --hairline { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.1); }
+@property --hairline-soft { syntax: '<color>'; inherits: true; initial-value: rgba(255, 255, 255, 0.06); }
+@property --chrome { syntax: '<color>'; inherits: true; initial-value: rgba(11, 17, 28, 0.94); }
+@property --text { syntax: '<color>'; inherits: true; initial-value: #eef3fb; }
+@property --text2 { syntax: '<color>'; inherits: true; initial-value: #a9b6cc; }
+@property --text3 { syntax: '<color>'; inherits: true; initial-value: #6b7b96; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #2ee6a8; }
+@property --accent2 { syntax: '<color>'; inherits: true; initial-value: #13c4e0; }
+@property --on-accent { syntax: '<color>'; inherits: true; initial-value: #04241c; }
+@property --accent-dim { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --accent-line { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --red { syntax: '<color>'; inherits: true; initial-value: #ff6b6b; }
+@property --red-dim { syntax: '<color>'; inherits: true; initial-value: rgba(255, 107, 107, 0.13); }
+@property --yellow { syntax: '<color>'; inherits: true; initial-value: #ffb020; }
+@property --yellow-dim { syntax: '<color>'; inherits: true; initial-value: rgba(255, 176, 32, 0.13); }
+@property --blue { syntax: '<color>'; inherits: true; initial-value: #13c4e0; }
+@property --blue-dim { syntax: '<color>'; inherits: true; initial-value: rgba(19, 196, 224, 0.13); }
+@property --violet { syntax: '<color>'; inherits: true; initial-value: #a78bfa; }
+@property --violet-dim { syntax: '<color>'; inherits: true; initial-value: rgba(167, 139, 250, 0.13); }
+@property --bg { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg2 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --bg3 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border { syntax: '<color>'; inherits: true; initial-value: transparent; }
+@property --border2 { syntax: '<color>'; inherits: true; initial-value: transparent; }
+:root.tema-en-transicion {
+  transition: --ink-900 1.3s ease, --ink-850 1.3s ease, --ink-800 1.3s ease, --ink-700 1.3s ease, --surface 1.3s ease, --surface-strong 1.3s ease, --hairline 1.3s ease, --hairline-soft 1.3s ease, --chrome 1.3s ease, --text 1.3s ease, --text2 1.3s ease, --text3 1.3s ease, --accent 1.3s ease, --accent2 1.3s ease, --on-accent 1.3s ease, --accent-dim 1.3s ease, --accent-line 1.3s ease, --red 1.3s ease, --red-dim 1.3s ease, --yellow 1.3s ease, --yellow-dim 1.3s ease, --blue 1.3s ease, --blue-dim 1.3s ease, --violet 1.3s ease, --violet-dim 1.3s ease, --bg 1.3s ease, --bg2 1.3s ease, --bg3 1.3s ease, --border 1.3s ease, --border2 1.3s ease;
+}
