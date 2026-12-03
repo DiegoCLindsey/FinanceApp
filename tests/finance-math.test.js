@@ -421,7 +421,8 @@ describe('previsión corregida con saldo real, por ciclos (la que usa la medida 
 
   it('modo «último saldo real»: hacia delante desde el inicio y UNA corrección en el último saldo real, con el total de la diferencia', () => {
     // Saldos reales: 31 ene 700, 15 feb 600, 28 feb 650. Previsión desde 1000 € el 1 de enero, −100 € cada día 5.
-    const ext = FM.generarExtracto([], gastos, [cuenta()], { ...config, fechaReferencia: '2026-03-15', corregirConSaldoReal: true }, null, []);
+    // «Simulación desde» el inicio del periodo: la previsión sale de ahí.
+    const ext = FM.generarExtracto([], gastos, [cuenta()], { ...config, fechaReferencia: '2026-01-01', corregirConSaldoReal: true }, null, []);
     const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
     // Solo la del último saldo real conocido (28 feb): se preveían 1000 − 200 = 800, había 650
     expect(aj.map(e => [e.fecha, e.saldoPrevisto, e.saldoReal, e.delta])).toEqual([['2026-02-28', 800, 650, -150]]);

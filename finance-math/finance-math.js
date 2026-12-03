@@ -768,10 +768,15 @@ const FinanceMath = (() => {
   // Así que el ancla es la fecha donde el saldo es DATO, y el hueco hasta la
   // fecha pedida se cubre proyectando (que es justo lo que hace el motor con
   // cualquier otro tramo sin datos reales).
+  //
+  // La fecha pedida NO se recorta al inicio de la ventana: si «Simulación
+  // desde» es anterior, se proyecta desde ella igualmente (generarExtracto ya
+  // genera los eventos desde el ancla y luego recorta). Recortándola, la
+  // previsión se anclaba en un sitio distinto según el periodo mirado y la
+  // misma fecha daba otro saldo con ±12 meses que con ±24.
   function _anclaSaldo(cuentasActivas, config) {
     const raw = config.fechaReferencia || config.dashboardStart;
-    const pedida = raw < config.dashboardStart ? config.dashboardStart
-      : raw > config.dashboardEnd   ? config.dashboardEnd : raw;
+    const pedida = raw > config.dashboardEnd ? config.dashboardEnd : raw;
     const saldo = cuentasActivas.reduce((s, a) => s + saldoEnFecha(a, pedida), 0);
     const conocida = fechaUltimoSaldoConocido(cuentasActivas, pedida);
     // Entre `conocida` y `pedida` no hay ningún punto de control (`conocida` es
@@ -849,9 +854,17 @@ const FinanceMath = (() => {
   function _correccionSoloUltimo(config) {
     return !!config.corregirConSaldoReal && config.modoCorreccion !== 'ciclo';
   }
-  /** El ancla de la previsión: en modo 'ultimo', el inicio del periodo (se proyecta hacia delante). */
+  /**
+   * El ancla de la previsión en modo 'ultimo' (se proyecta hacia delante hasta
+   * el último saldo real): «Simulación desde» si es una fecha pasada —fija,
+   * así la línea es la misma mire el periodo que se mire—; si no (por defecto
+   * es hoy), el inicio del periodo.
+   */
   function _configAncla(config) {
-    return _correccionSoloUltimo(config) ? { ...config, fechaReferencia: config.dashboardStart } : config;
+    if (!_correccionSoloUltimo(config)) return config;
+    const ref = config.fechaReferencia;
+    const hoy = _fechaLocal(new Date());
+    return { ...config, fechaReferencia: ref && ref < hoy ? ref : config.dashboardStart };
   }
 
   function _corregirEnUltimoSaldoReal(eventos, cuentasActivas, config) {

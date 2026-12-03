@@ -811,7 +811,10 @@ const DashboardModule = (() => {
     let extractoSinCorregir = null;
     if (config.corregirConSaldoReal) {
       try {
-        extractoSinCorregir = FinanceMath.generarExtracto(loans, expenses, accountsForExtracto, { ...config, corregirConSaldoReal: false, fechaReferencia: config.dashboardStart },
+        // Desde el mismo sitio que la corregida: «Simulación desde» si es una
+        // fecha pasada (fija: no cambia con el periodo mirado), si no el inicio.
+        const _refSinCorregir = config.fechaReferencia && config.fechaReferencia < _fechaLocal(new Date()) ? config.fechaReferencia : config.dashboardStart;
+        extractoSinCorregir = FinanceMath.generarExtracto(loans, expenses, accountsForExtracto, { ...config, corregirConSaldoReal: false, fechaReferencia: _refSinCorregir },
           filtroAccounts.length>0?filtroAccounts:null, nominas, inflPeriodos);
       } catch (e) { console.error('[Dashboard] No se ha podido proyectar la línea sin corregir:', e); }
     }
