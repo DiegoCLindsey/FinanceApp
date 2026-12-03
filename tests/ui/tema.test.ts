@@ -125,6 +125,23 @@ describe('favicon', () => {
     expect(faviconSvg(ESTILO_DEFECTO)).toContain('#04241c');
   });
 
+  it('a sangre (icono de iOS): sin esquinas redondeadas, mismos colores', () => {
+    expect(faviconSvg(ESTILO_DEFECTO)).toContain('rx="10"');
+    const sangre = faviconSvg(ESTILO_DEFECTO, true);
+    expect(sangre).not.toContain('rx="10"');
+    expect(sangre).toContain('#2ee6a8');
+  });
+
+  it('el manifiesto de la PWA usa los iconos de la F, que existen', async () => {
+    const fs = await import('node:fs');
+    const m = JSON.parse(fs.readFileSync('manifest.webmanifest', 'utf8')) as { icons: { src: string; purpose?: string }[] };
+    const png = m.icons.filter((i) => i.src.endsWith('.png'));
+    expect(png.map((i) => i.src)).toEqual(['./assets/icon-f-192.png', './assets/icon-f-512.png', './assets/icon-f-maskable-512.png']);
+    expect(png.some((i) => i.purpose === 'maskable')).toBe(true);
+    for (const i of m.icons) expect(fs.existsSync(i.src.replace('./', ''))).toBe(true);
+    expect(fs.readFileSync('index.html', 'utf8')).toContain('href="assets/apple-touch-icon.png"');
+  });
+
   it('al aplicar un estilo cambia el favicon y lo deja en el espejo para el primer pintado', () => {
     aplicarEstilo({ modo: 'noche', tono: 208 });
     const href = document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '';

@@ -458,7 +458,12 @@ export function avisoDeTono(tono: number): string | null {
  * menú. La F va dibujada con rectángulos y no con texto: un favicon no carga
  * fuentes, y con la del sistema cada navegador la pintaría distinta.
  */
-export function faviconSvg(estilo: EstiloVisual): string {
+/**
+ * La F del logo con los colores del estilo. `aSangre`: cuadrado sin esquinas
+ * redondeadas, para el icono de la pantalla de inicio de iOS (que ya las
+ * redondea él).
+ */
+export function faviconSvg(estilo: EstiloVisual, aSangre = false): string {
   const e = normalizarVisual(estilo);
   const { acento, pareja, texto } = acentoDe(e);
   // Mismo sentido que el degradado de la interfaz (en los modos claros, invertido).
@@ -467,14 +472,46 @@ export function faviconSvg(estilo: EstiloVisual): string {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">` +
     `<defs><linearGradient id="g" x1="0" y1="0.4" x2="1" y2="0.6">` +
     `<stop offset="0" stop-color="${desde}"/><stop offset="1" stop-color="${hasta}"/></linearGradient></defs>` +
-    `<rect width="32" height="32" rx="10" fill="url(#g)"/>` +
+    `<rect width="32" height="32"${aSangre ? '' : ' rx="10"'} fill="url(#g)"/>` +
     `<g fill="${texto}"><rect x="10" y="7.5" width="4.4" height="17" rx="1.2"/>` +
     `<rect x="10" y="7.5" width="12.5" height="4.2" rx="1.2"/>` +
     `<rect x="10" y="14.3" width="10" height="3.9" rx="1.2"/></g></svg>`
   );
 }
 
-export const faviconDataUrl = (estilo: EstiloVisual) => `data:image/svg+xml,${encodeURIComponent(faviconSvg(estilo))}`;
+export const faviconDataUrl = (estilo: EstiloVisual, aSangre = false) =>
+  `data:image/svg+xml,${encodeURIComponent(faviconSvg(estilo, aSangre))}`;
+
+/**
+ * El icono de «Añadir a pantalla de inicio» de iOS con los colores del estilo.
+ * iOS no acepta SVG ahí: se dibuja en un canvas y se pone como PNG. Lo lee al
+ * añadirla, así que basta con tenerlo al día. (El de Android sale del
+ * manifiesto, que es fijo: la F por defecto.)
+ */
+let iconoTactilPara = '';
+function actualizarIconoTactil(doc: Document, e: EstiloVisual): void {
+  const link = doc.querySelector('link[rel="apple-touch-icon"]');
+  const win = doc.defaultView as (Window & typeof globalThis) | null;
+  const url = faviconDataUrl(e, true);
+  if (!link || !win || url === iconoTactilPara) return;
+  iconoTactilPara = url;
+  const lado = 180;
+  const canvas = doc.createElement('canvas');
+  canvas.width = canvas.height = lado;
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
+  const img = new win.Image();
+  img.onload = () => {
+    if (iconoTactilPara !== url) return; // ya hay otro estilo
+    ctx.drawImage(img, 0, 0, lado, lado);
+    try {
+      link.setAttribute('href', canvas.toDataURL('image/png'));
+    } catch {
+      /* sin canvas útil: se queda el PNG por defecto */
+    }
+  };
+  img.src = url;
+}
 
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
@@ -551,6 +588,7 @@ export function aplicarEstilo(estilo: Estilo, doc: Document = document, opciones
   doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', esquema);
   const favicon = faviconDataUrl(e);
   doc.querySelector('link[rel="icon"]')?.setAttribute('href', favicon);
+  actualizarIconoTactil(doc, e);
   try {
     // El espejo para el primer pintado: las variables ya calculadas, para que
     // el script del <head> no tenga que repetir estas cuentas. Con el
