@@ -652,8 +652,11 @@ const FinanceMath = (() => {
     //    (una nómina prevista en la cuenta equivocada se acumulaba mes a mes).
     //    Desde ahí cada cuenta coincide con su saldo real; antes de ella, la
     //    línea total lleva el salto de la corrección y las cuentas no.
-    const iCorreccion = extracto.findIndex(ev => ev.sourceType === 'ajuste-saldo-real');
-    const ancla = _anclaSaldo(cuentasActivas, config);
+    // En modo 'ultimo', el total va hacia delante desde el inicio del periodo y
+    // la única corrección es la última: las cuentas, igual (mismo ancla), y en
+    // la corrección cada una vuelve a su saldo real.
+    const iCorreccion = _correccionSoloUltimo(config) ? -1 : extracto.findIndex(ev => ev.sourceType === 'ajuste-saldo-real');
+    const ancla = _anclaSaldo(cuentasActivas, _configAncla(config));
     const fechaBase = iCorreccion >= 0 ? extracto[iCorreccion].fecha : ancla.fecha;
     const antesDeLaBase = iCorreccion >= 0 ? (ev, i) => i < iCorreccion : (ev) => ev.fecha < ancla.fecha;
     for (const a of cuentasActivas) saldo[a._id] = saldoEnFecha(a, fechaBase);
@@ -832,6 +835,55 @@ const FinanceMath = (() => {
   // como gasto en ningún sitio: todo lo que suma ingresos o gastos filtra por
   // `tipo`. Convención de siempre: un saldo real con fecha D es el saldo al
   // EMPEZAR ese día.
+  // ── Dos maneras de corregir con el saldo real ───────────────────────────────
+  // `config.modoCorreccion`:
+  //  · 'ultimo' (la de «Corregir con saldo real» en pantalla, por defecto): la
+  //    previsión va HACIA DELANTE desde el inicio del periodo (anclada a su
+  //    saldo real) y se corrige UNA sola vez, en el último saldo real conocido.
+  //    Antes de ese punto se ve cuánto se desvió la previsión; desde él, sigue
+  //    del saldo real y no arrastra error. La corrección lleva el total de la
+  //    diferencia (`delta`, `saldoPrevisto`, `saldoReal`).
+  //  · 'ciclo': una corrección por ciclo de cobro (_corregirConSaldoReal). Es
+  //    lo que necesita la medida de la precisión (engine/precision-saldo): el
+  //    error de cada ciclo por separado.
+  function _correccionSoloUltimo(config) {
+    return !!config.corregirConSaldoReal && config.modoCorreccion !== 'ciclo';
+  }
+  /** El ancla de la previsión: en modo 'ultimo', el inicio del periodo (se proyecta hacia delante). */
+  function _configAncla(config) {
+    return _correccionSoloUltimo(config) ? { ...config, fechaReferencia: config.dashboardStart } : config;
+  }
+
+  function _corregirEnUltimoSaldoReal(eventos, cuentasActivas, config) {
+    if (eventos.length === 0) return eventos;
+    const hoy = _fechaLocal(new Date());
+    const limite = config.dashboardEnd < hoy ? config.dashboardEnd : hoy;
+    const fecha = fechaUltimoSaldoConocido(cuentasActivas, limite);
+    if (!fecha) return eventos;
+    const real = cuentasActivas.reduce((s, a) => s + saldoEnFecha(a, fecha), 0);
+    // Al final del día del saldo real: después de lo previsto para ese día.
+    let k = eventos.findIndex(e => e.fecha > fecha);
+    if (k < 0) k = eventos.length;
+    const deltaDe = ev => (typeof ev.delta === 'number' ? ev.delta : (ev.tipo === 'ingreso' ? Math.abs(ev.cuantia) : -Math.abs(ev.cuantia)));
+    const previsto = k > 0 ? eventos[k - 1].saldoAcum : eventos[0].saldoAcum - deltaDe(eventos[0]);
+    const salto = Math.abs(real - previsto) < 0.005 ? 0 : real - previsto;
+    const correccion = {
+      fecha, concepto: 'Corrección con saldo real',
+      cuantia: Math.abs(salto), tipo: 'ajuste', tags: [], cuenta: '',
+      sourceId: `saldo-real_${fecha}`, sourceType: 'ajuste-saldo-real',
+      delta: salto, saldoPrevisto: previsto, saldoReal: real, saldoAcum: real,
+      // Sin «desde»: no es la corrección de un ciclo, y la medida de la
+      // precisión no debe contarla como tal.
+      desdeSaldoReal: null,
+      correccionUnica: true,
+    };
+    return [
+      ...eventos.slice(0, k),
+      correccion,
+      ...eventos.slice(k).map(e => ({ ...e, saldoAcum: e.saldoAcum + salto })),
+    ];
+  }
+
   /** Días de margen alrededor de cada cobro en los que no se corrige: la nómina real puede llegar un poco antes o después que la prevista. */
   const MARGEN_COBRO_DIAS = 2;
 
@@ -1238,7 +1290,8 @@ const FinanceMath = (() => {
     // ese tramo es el que cubre el hueco entre el último saldo real y la fecha
     // desde la que se simula. Al final se recorta al periodo, así que el
     // extracto que sale de aquí sigue conteniendo solo la ventana pedida.
-    const ancla  = _anclaSaldo(cuentasActivas, config);
+    const cfgAncla = _configAncla(config);
+    const ancla  = _anclaSaldo(cuentasActivas, cfgAncla);
     const desde  = ancla.fecha < config.dashboardStart ? ancla.fecha : config.dashboardStart;
     const hasta  = config.dashboardEnd;
     let allEvents = [];
@@ -1262,8 +1315,12 @@ const FinanceMath = (() => {
       if (principal) allEvents = allEvents.concat(proyectarReservaImprevistos(config.reservaImprevistos, desde, hasta, principal._id));
     }
     allEvents.sort((a,b) => a.fecha.localeCompare(b.fecha));
-    let conSaldo = _aplicarSaldoRef(allEvents, cuentasActivas, config);
-    if (config.corregirConSaldoReal) conSaldo = _corregirConSaldoReal(conSaldo, cuentasActivas, config);
+    let conSaldo = _aplicarSaldoRef(allEvents, cuentasActivas, cfgAncla);
+    if (config.corregirConSaldoReal) {
+      conSaldo = _correccionSoloUltimo(config)
+        ? _corregirEnUltimoSaldoReal(conSaldo, cuentasActivas, config)
+        : _corregirConSaldoReal(conSaldo, cuentasActivas, config);
+    }
     return conSaldo.filter(e => e.fecha >= config.dashboardStart);
   }
 

@@ -72,6 +72,25 @@ const DashboardModule = (() => {
     return !flags?.isEnabled || flags.isEnabled('velas-saldo');
   }
 
+  /**
+   * El total de la diferencia de «Corregir con saldo real»: cuánto se había
+   * desviado la previsión (desde el inicio del periodo) al llegar al último
+   * saldo real conocido. Vacío si no está activo o no hay saldo real.
+   */
+  function _pintarNotaCorreccion(extracto) {
+    const nota = document.getElementById('nota-correccion');
+    if (!nota) return;
+    const c = extracto.find(e => e.sourceType === 'ajuste-saldo-real' && e.correccionUnica);
+    if (!c) { nota.textContent = ''; return; }
+    const desde = State.get('config').dashboardStart;
+    const dif = c.delta;
+    const pct = Math.abs(c.saldoPrevisto) > 0.005 ? ` (${dif >= 0 ? '+' : '−'}${Math.abs(dif / c.saldoPrevisto * 100).toFixed(1)} %)` : '';
+    const fmt = f => new Date(f + 'T00:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+    nota.innerHTML = Math.abs(dif) < 0.005
+      ? `Corregido con tu saldo real del ${fmt(c.fecha)}: la previsión desde el ${fmt(desde)} acertó (${FinanceMath.eur(c.saldoReal)}).`
+      : `Corregido con tu saldo real del ${fmt(c.fecha)}. <strong style="color:${dif >= 0 ? 'var(--accent)' : 'var(--red)'}">Diferencia total: ${dif >= 0 ? '+' : '−'}${FinanceMath.eur(Math.abs(dif))}${pct}</strong> — la previsión desde el ${fmt(desde)} esperaba ${FinanceMath.eur(c.saldoPrevisto)} y había ${FinanceMath.eur(c.saldoReal)}. Desde ahí, parte del saldo real.`;
+  }
+
   /** La bandera 🏁 como imagen para Chart.js (pointStyle); se dibuja una vez. */
   let _bandera = null;
   function _iconoBandera() {
@@ -221,7 +240,8 @@ const DashboardModule = (() => {
       const desde = _fechaLocal(new Date(d.getFullYear(), d.getMonth() - 13, 1));
       const { reservaImprevistos, ...sinReserva } = config;
       const ext = FinanceMath.generarExtracto(loans, expenses, accounts,
-        { ...sinReserva, dashboardStart: desde, dashboardEnd: hoy, corregirConSaldoReal: true },
+        // Por ciclos de cobro: la precisión es el error de CADA ciclo.
+        { ...sinReserva, dashboardStart: desde, dashboardEnd: hoy, corregirConSaldoReal: true, modoCorreccion: 'ciclo' },
         filtroAccounts.length > 0 ? filtroAccounts : null, nominas, inflPeriodos);
       return api.medirPrecisionConSaldo(ext, hoy);
     } catch (e) {
@@ -1268,8 +1288,8 @@ const DashboardModule = (() => {
         <div class="flex justify-between items-center mb-8" style="flex-wrap:wrap;gap:6px">
           <div class="card-title" style="margin:0">Evolución del saldo</div>
           <div class="flex gap-8 items-center flex-wrap">
-            <label class="mes-toggle-imp" title="Sin corregir, la previsión sale de un solo saldo real y el error de cada mes se arrastra a los siguientes. Corregida, el saldo vuelve al real una vez por ciclo de cobro (con el último saldo real antes de la siguiente nómina, nunca justo cuando entra) y la previsión sigue desde ahí.">
-              <span class="toggle"><input type="checkbox" data-corregir-saldo ${configGuardada.corregirConSaldoReal ? 'checked' : ''} aria-label="Corregir la previsión con el saldo real de cada mes"/><span class="toggle-slider"></span></span>
+            <label class="mes-toggle-imp" title="Corregida, la previsión va desde el inicio del periodo hasta tu último saldo real conocido (ahí se ve cuánto se desvió) y, desde ese punto, sigue del saldo real: no arrastra el error. Bajo la gráfica, el total de la diferencia.">
+              <span class="toggle"><input type="checkbox" data-corregir-saldo ${configGuardada.corregirConSaldoReal ? 'checked' : ''} aria-label="Corregir la previsión con el último saldo real"/><span class="toggle-slider"></span></span>
               <span>Corregir con saldo real</span>
             </label>
             <div class="period-selector">
@@ -1303,6 +1323,8 @@ const DashboardModule = (() => {
           Cada vela abre donde cerró la anterior. El cuerpo va de apertura a cierre —verde si el saldo sube, rojo si baja— y la mecha marca el máximo y el mínimo del periodo.
         </div>
         <div id="nota-escala-log" class="text-sm mt-4" style="color:var(--text3)"></div>
+        <div id="nota-correccion" class="text-sm mt-4" style="color:var(--text2)"></div>
+        <div id="resumen-correcciones" class="text-sm mt-4" style="color:var(--text3)"></div>
       </div>
 
       <!-- Coronas, en una sola fila -->
@@ -1631,6 +1653,7 @@ const DashboardModule = (() => {
 
   function renderChartSaldo(extracto, extractoCanonico, extractoSinCorregir = null) {
     const ctx=document.getElementById('chart-saldo'); if(!ctx)return;
+    _pintarNotaCorreccion(extracto);
     _quitarAvisoGrafica(ctx);
     // Las velas son un modo más de esta gráfica (si su funcionalidad está
     // activa; si no, se vuelve a la vista total).
@@ -1922,6 +1945,31 @@ const DashboardModule = (() => {
       });
     }
 
+    // Suma acumulada de las correcciones: deja ver los «huecos» de la
+    // previsión. Si va bajando mes a mes, se va más dinero del previsto de
+    // forma sistemática (algo sin apuntar); si sube, entra más de lo que se
+    // prevé. Eje propio a la derecha (son cientos de euros, no miles).
+    // Solo con varias correcciones (por ciclos). Con la corrección única en el
+    // último saldo real, su total ya lo dice «Diferencia total» bajo la gráfica.
+    const correccionesPeriodo = correcciones.filter(e => !e.correccionUnica && e.fecha >= config.dashboardStart && e.fecha <= config.dashboardEnd);
+    let acumuladoCorrecciones = null;
+    if (chartMode === 'summed' && correccionesPeriodo.length > 0) {
+      let suma = 0;
+      acumuladoCorrecciones = correccionesPeriodo.map((e, i) => {
+        suma = Math.round((suma + e.delta) * 100) / 100;
+        return { x: new Date(e.fecha+'T00:00:00').getTime(), y: suma, acumuladoCorrecciones: { suma, n: i + 1 } };
+      });
+      datasets.push({
+        label: 'Correcciones acumuladas',
+        data: acumuladoCorrecciones,
+        yAxisID: 'y2',
+        borderColor: colorTema('violet'), backgroundColor: colorTema('violet'),
+        borderWidth: 2, borderDash: [2, 3], pointRadius: 2.5, pointHoverRadius: 5, pointHitRadius: 12,
+        fill: false, tension: 0, stepped: 'after', order: 0,
+      });
+    }
+    _pintarResumenCorrecciones(chartMode === 'summed' ? correccionesPeriodo : []);
+
     // Línea canónica: el saldo SIN nada de lo marcado como simulación. Va
     // atenuada y por detrás, como referencia contra la que comparar; la línea
     // gruesa sigue siendo la que incluye las simulaciones, que es la que
@@ -2083,6 +2131,10 @@ const DashboardModule = (() => {
                 return propio === titulo ? '' : `   ↳ dato del ${propio}`;
               },
               label: ctx => {
+                const acum = ctx.raw?.acumuladoCorrecciones;
+                if (acum) {
+                  return ` Correcciones acumuladas: ${acum.suma >= 0 ? '+' : '−'}${FinanceMath.eur(Math.abs(acum.suma))} (${acum.n} corrección${acum.n !== 1 ? 'es' : ''})`;
+                }
                 const fin = ctx.raw?.finPrestamo;
                 if (fin) {
                   return ` 🏁 Termina «${fin.nombre}»` + (fin.cuota > 0 ? `: deja de cobrarse ${FinanceMath.eur(fin.cuota)}/mes` : '');
@@ -2126,10 +2178,37 @@ const DashboardModule = (() => {
             type: escalaLog ? 'logarithmic' : 'linear',
             ticks: { color: colorTema('text3'), callback: _tickY, autoSkip: !escalaLog },
             grid: { color: ctx => ctx.tick.value === 0 ? rgbaTema('contrast-rgb', 0.22) : rgbaTema('contrast-rgb', 0.07) }
-          }
+          },
+          ...(acumuladoCorrecciones ? {
+            y2: {
+              position: 'right',
+              title: { display: true, text: 'Correcciones acumuladas', color: colorTema('text3'), font: { size: 11 } },
+              ticks: { color: colorTema('violet'), callback: v => (v > 0 ? '+' : v < 0 ? '−' : '') + FinanceMath.eur(Math.abs(v)) },
+              grid: { drawOnChartArea: false },
+            },
+          } : {}),
         }
       }
     });
+  }
+
+  /**
+   * Bajo la gráfica: cuántas correcciones hubo en el periodo y cuánto suman.
+   * Vacío si no hay corrección (o en las vistas por cuenta, donde no aplica).
+   */
+  function _pintarResumenCorrecciones(correcciones) {
+    const caja = document.getElementById('resumen-correcciones');
+    if (!caja) return;
+    if (!correcciones.length) { caja.innerHTML = ''; return; }
+    const suma = correcciones.reduce((s, e) => s + e.delta, 0);
+    const media = suma / correcciones.length;
+    const fmt = v => (v > 0.005 ? '+' : v < -0.005 ? '−' : '') + FinanceMath.eur(Math.abs(v));
+    const sentido = suma < -0.005
+      ? 'Negativo: se fue más dinero del previsto; si se repite, hay algún gasto sin apuntar.'
+      : suma > 0.005
+        ? 'Positivo: entró más (o salió menos) de lo previsto; puede haber un ingreso sin apuntar.'
+        : 'Las correcciones se compensan: la previsión acierta en conjunto.';
+    caja.innerHTML = `<span style="color:var(--violet)">●</span> ${correcciones.length} corrección${correcciones.length !== 1 ? 'es' : ''} con saldo real en el periodo: suman <strong style="color:var(--text)">${fmt(suma)}</strong> (${fmt(media)} de media por corrección). ${sentido}`;
   }
 
   /**
@@ -2146,7 +2225,7 @@ const DashboardModule = (() => {
     const nota = document.querySelector('[data-velas-nota]');
     if (nota) {
       nota.textContent = velasComparar
-        ? 'Vela sólida: el saldo real (los saldos que has apuntado o los calculados de tus movimientos). Contorno: lo que preveía la app para ese periodo; con «Corregir con saldo real», previsto desde el último saldo real. La línea es la diferencia al cierre: por encima de cero, acabaste con más de lo previsto.'
+        ? 'Vela sólida: el saldo real (los saldos que has apuntado o los calculados de tus movimientos). Contorno: lo que preveía la app desde el inicio del periodo. La línea es la diferencia al cierre: por encima de cero, acabaste con más de lo previsto; con «Corregir con saldo real», en el último saldo real se ve la diferencia total.'
         : 'Cada vela abre donde cerró la anterior. El cuerpo va de apertura a cierre —verde si el saldo sube, rojo si baja— y la mecha marca el máximo y el mínimo del periodo.';
     }
     if (velasComparar) return renderChartVelasComparadas(extracto, ctx);

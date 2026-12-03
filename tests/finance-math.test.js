@@ -323,7 +323,7 @@ describe('reserva para imprevistos en la proyección', () => {
   });
 });
 
-describe('previsión corregida con saldo real', () => {
+describe('previsión corregida con saldo real, por ciclos (la que usa la medida de la precisión)', () => {
   // 1000 € el 1 de enero; un gasto de 100 € el día 5 de cada mes. Saldos reales:
   // 31 de enero 700 (se preveían 900); en febrero dos, manda el último: 650.
   const cuenta = (extra = {}) => ({
@@ -342,7 +342,7 @@ describe('previsión corregida con saldo real', () => {
   });
 
   it('corregida, cada mes parte del último saldo real del mes anterior', () => {
-    const ext = FM.generarExtracto([], gastos, [cuenta()], { ...config, corregirConSaldoReal: true }, null, []);
+    const ext = FM.generarExtracto([], gastos, [cuenta()], { ...config, corregirConSaldoReal: true, modoCorreccion: 'ciclo' }, null, []);
     const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
     expect(aj.map(e => [e.fecha, e.delta, e.saldoPrevisto, e.saldoReal, e.desdeSaldoReal])).toEqual([
       ['2026-01-31', -200, 900, 700, null],
@@ -357,7 +357,7 @@ describe('previsión corregida con saldo real', () => {
 
   it('una cuenta sin actualizar cuenta con su último saldo, como el histórico', () => {
     const aho = { _id: 'aho', nombre: 'Ahorro', activo: true, saldoInicial: 5000, fechaInicialSaldo: '2026-01-01', historicoSaldos: [] };
-    const ext = FM.generarExtracto([], gastos, [cuenta(), aho], { ...config, corregirConSaldoReal: true }, null, []);
+    const ext = FM.generarExtracto([], gastos, [cuenta(), aho], { ...config, corregirConSaldoReal: true, modoCorreccion: 'ciclo' }, null, []);
     expect(ultimo(ext)).toBeCloseTo(450 + 5000, 6);
   });
 
@@ -366,7 +366,7 @@ describe('previsión corregida con saldo real', () => {
     // (un traspaso sin prever): por cuentas, dos saltos; en total, ninguno.
     const nom = cuenta({ historicoSaldos: [{ fecha: '2026-01-31', saldo: 600 }] });
     const aho = { _id: 'aho', nombre: 'Ahorro', activo: true, saldoInicial: 5000, fechaInicialSaldo: '2026-01-01', historicoSaldos: [{ fecha: '2026-01-31', saldo: 5300 }] };
-    const ext = FM.generarExtracto([], gastos, [nom, aho], { ...config, corregirConSaldoReal: true }, null, []);
+    const ext = FM.generarExtracto([], gastos, [nom, aho], { ...config, corregirConSaldoReal: true, modoCorreccion: 'ciclo' }, null, []);
     const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
     // se preveían 900 + 5000 = 5900; había 600 + 5300 = 5900: nada que corregir
     // (se apunta igual, con salto 0: es un mes en que la previsión acertó)
@@ -377,7 +377,7 @@ describe('previsión corregida con saldo real', () => {
 
   it('la línea corregida pasa por la suma de saldos reales en cada corrección', () => {
     const aho = { _id: 'aho', nombre: 'Ahorro', activo: true, saldoInicial: 5000, fechaInicialSaldo: '2026-01-01', historicoSaldos: [{ fecha: '2026-01-31', saldo: 5300 }] };
-    const ext = FM.generarExtracto([], gastos, [cuenta(), aho], { ...config, corregirConSaldoReal: true }, null, []);
+    const ext = FM.generarExtracto([], gastos, [cuenta(), aho], { ...config, corregirConSaldoReal: true, modoCorreccion: 'ciclo' }, null, []);
     const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
     expect(aj.map(e => [e.fecha, e.saldoAcum, e.cuenta])).toEqual([
       ['2026-01-31', 700 + 5300, ''],
@@ -396,7 +396,7 @@ describe('previsión corregida con saldo real', () => {
       ['2026-03-02', 4900], ['2026-03-20', 4850], ['2026-03-29', 6850],
     ].map(([fecha, saldo]) => ({ fecha, saldo }));
     const cta = cuenta({ historicoSaldos: historico });
-    const ext = FM.generarExtracto([], [...gastos.map(g => ({ ...g, cuantia: 50 })), nomina], [cta], { ...config, corregirConSaldoReal: true }, null, []);
+    const ext = FM.generarExtracto([], [...gastos.map(g => ({ ...g, cuantia: 50 })), nomina], [cta], { ...config, corregirConSaldoReal: true, modoCorreccion: 'ciclo' }, null, []);
     const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
     const cobros = ['2026-01-28', '2026-02-28', '2026-03-28', '2026-04-28'];
     const dias = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
@@ -412,10 +412,31 @@ describe('previsión corregida con saldo real', () => {
   it('con la simulación desde un saldo real reciente, el final es el mismo con y sin corregir', () => {
     const cfg = { ...config, fechaReferencia: '2026-03-01' };
     const sin = FM.generarExtracto([], gastos, [cuenta()], cfg, null, []);
-    const con = FM.generarExtracto([], gastos, [cuenta()], { ...cfg, corregirConSaldoReal: true }, null, []);
+    const con = FM.generarExtracto([], gastos, [cuenta()], { ...cfg, corregirConSaldoReal: true, modoCorreccion: 'ciclo' }, null, []);
     expect(ultimo(sin)).toBeCloseTo(450, 6);
     expect(ultimo(con)).toBeCloseTo(450, 6);
     // pero el pasado corregido pasa por los saldos reales de cada fin de mes
     expect(con.filter(e => e.sourceType === 'ajuste-saldo-real').length).toBeGreaterThan(0);
+  });
+
+  it('modo «último saldo real»: hacia delante desde el inicio y UNA corrección en el último saldo real, con el total de la diferencia', () => {
+    // Saldos reales: 31 ene 700, 15 feb 600, 28 feb 650. Previsión desde 1000 € el 1 de enero, −100 € cada día 5.
+    const ext = FM.generarExtracto([], gastos, [cuenta()], { ...config, fechaReferencia: '2026-03-15', corregirConSaldoReal: true }, null, []);
+    const aj = ext.filter(e => e.sourceType === 'ajuste-saldo-real');
+    // Solo la del último saldo real conocido (28 feb): se preveían 1000 − 200 = 800, había 650
+    expect(aj.map(e => [e.fecha, e.saldoPrevisto, e.saldoReal, e.delta])).toEqual([['2026-02-28', 800, 650, -150]]);
+    // Antes: la previsión hacia delante desde el inicio, sin saltos (ahí se ven las desviaciones)
+    expect(ext.find(e => e.fecha === '2026-02-05').saldoAcum).toBeCloseTo(800, 6);
+    // Después: desde el saldo real, sin arrastrar el error
+    expect(ext.find(e => e.fecha === '2026-03-05').saldoAcum).toBeCloseTo(550, 6);
+    expect(ultimo(ext)).toBeCloseTo(450, 6);
+    // No cuenta como corrección de ciclo para la medida de la precisión
+    expect(aj[0].desdeSaldoReal).toBeNull();
+  });
+
+  it('modo «último saldo real»: sin saldos reales, nada que corregir', () => {
+    const sinHistorico = cuenta({ historicoSaldos: [] , fechaInicialSaldo: '2027-01-01' });
+    const ext = FM.generarExtracto([], gastos, [sinHistorico], { ...config, corregirConSaldoReal: true }, null, []);
+    expect(ext.some(e => e.sourceType === 'ajuste-saldo-real')).toBe(false);
   });
 });

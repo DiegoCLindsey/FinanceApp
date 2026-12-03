@@ -26,9 +26,10 @@ const cuentas = () => [
   cuenta('b', 'CRSur', 5000, [['2026-02-28', 4200], ['2026-05-31', 6100]]),
 ];
 const gastos = [gasto('nomina', 'b', 2000, 'ingreso', 28), gasto('alquiler', 'b', 900, 'gasto', 2), gasto('luz', 'a', 80, 'gasto', 10)];
-const config = (corregir) => ({
+// modo: 'ciclo' (una corrección por ciclo de cobro) o 'ultimo' (solo en el último saldo real)
+const config = (corregir, modo = 'ciclo') => ({
   dashboardStart: '2026-01-01', dashboardEnd: '2026-12-31', fechaReferencia: '2026-06-15',
-  corregirConSaldoReal: corregir,
+  corregirConSaldoReal: corregir, modoCorreccion: modo,
 });
 
 describe('saldo por cuenta anclado', () => {
@@ -81,5 +82,21 @@ describe('saldo por cuenta anclado', () => {
     const i = extracto.map((e) => e.fecha <= '2026-06-15').lastIndexOf(true);
     expect(porCuenta[i].saldos.a).toBeCloseTo(FM.saldoEnFecha(accs[0], '2026-06-15'), 6);
     expect(porCuenta[i].saldos.b).toBeCloseTo(FM.saldoEnFecha(accs[1], '2026-06-15'), 6);
+  });
+
+  it('modo «último saldo real»: las cuentas suman el total en TODOS los puntos, y en la corrección cada una vale su saldo real', () => {
+    const accs = cuentas();
+    const cfg = config(true, 'ultimo');
+    const extracto = FM.generarExtracto([], gastos, accs, cfg, null, [], []);
+    const porCuenta = FM.saldosPorCuentaAnclados(extracto, accs, cfg);
+    extracto.forEach((ev, i) => {
+      const suma = Object.values(porCuenta[i].saldos).reduce((s, v) => s + v, 0);
+      expect(suma, `${ev.fecha} ${ev.concepto}`).toBeCloseTo(ev.saldoAcum, 6);
+    });
+    const k = extracto.findIndex((ev) => ev.sourceType === 'ajuste-saldo-real');
+    expect(k).toBeGreaterThan(0);
+    const f = extracto[k].fecha;
+    expect(porCuenta[k].saldos.a).toBeCloseTo(FM.saldoEnFecha(accs[0], f), 6);
+    expect(porCuenta[k].saldos.b).toBeCloseTo(FM.saldoEnFecha(accs[1], f), 6);
   });
 });
