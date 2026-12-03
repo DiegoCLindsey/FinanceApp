@@ -479,29 +479,50 @@ export const faviconDataUrl = (estilo: EstiloVisual) => `data:image/svg+xml,${en
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
 // ── Transición «atardecer» ───────────────────────────────────────────────────
-// Al cambiar de modo (a mano o porque el sol ha salido o se ha puesto), los
-// colores se funden durante 1,3 s pasando por un velo cálido: dorado y rosa al
-// oscurecer, melocotón y celeste al aclarar. Los colores del tema están
-// registrados como <color> (common/variables.css, @property), así que se
-// interpolan solos con la transición del <html>; el velo es una capa encima.
+// Al cambiar de modo (a mano o porque el sol ha salido o se ha puesto), la app
+// se funde en 1,3 s pasando por un cielo cálido: dorado y malva al oscurecer,
+// melocotón y celeste al aclarar.
+//
+// Va con View Transitions: el navegador hace una foto de antes y otra de
+// después y las funde en la GPU (ui.css, ::view-transition-*). Interpolar las
+// variables de color en cada fotograma obligaba a recalcular el estilo y
+// repintar toda la página 60 veces por segundo, y en móviles se notaba. Sin
+// View Transitions (navegadores antiguos) o con «reducir movimiento», el
+// cambio es directo.
 
 export const DURACION_TRANSICION_MS = 1300;
 
-function transicionAtardecer(doc: Document, haciaOscuro: boolean): void {
+type DocConVT = Document & {
+  startViewTransition?: (actualizar: () => void) => { finished: Promise<unknown> };
+};
+
+/** Aplica `pintar` con la transición si se puede; devuelve si la hubo. */
+function transicionAtardecer(doc: Document, haciaOscuro: boolean, pintar: () => void): boolean {
   const win = doc.defaultView;
-  if (!win || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const d = doc as DocConVT;
+  if (!win || !d.startViewTransition || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    pintar();
+    return false;
+  }
   const raiz = doc.documentElement;
-  raiz.classList.add('tema-en-transicion');
-  doc.getElementById('tema-velo')?.remove();
-  const velo = doc.createElement('div');
-  velo.id = 'tema-velo';
-  velo.className = haciaOscuro ? 'tema-velo tema-velo--anochece' : 'tema-velo tema-velo--amanece';
-  velo.setAttribute('aria-hidden', 'true');
-  doc.body?.appendChild(velo);
-  win.setTimeout(() => {
-    raiz.classList.remove('tema-en-transicion');
-    velo.remove();
-  }, DURACION_TRANSICION_MS + 50);
+  const sentido = haciaOscuro ? 'tema-vt--anochece' : 'tema-vt--amanece';
+  raiz.classList.add('tema-vt', sentido);
+  const limpiar = () => raiz.classList.remove('tema-vt', 'tema-vt--anochece', 'tema-vt--amanece', 'tema-en-transicion');
+  try {
+    // tema-en-transicion dentro de la actualización: la foto de «antes» guarda
+    // la F de neón encendida y la de «después» la tiene apagada; se vuelve a
+    // encender (con su parpadeo) al acabar.
+    const vt = d.startViewTransition(() => {
+      raiz.classList.add('tema-en-transicion');
+      pintar();
+    });
+    vt.finished.then(limpiar, limpiar);
+  } catch {
+    limpiar();
+    pintar();
+    return false;
+  }
+  return true;
 }
 
 /** Si el último aplicarEstilo cambió de modo, con transición: quien repinte lienzos (gráficas) espera a que acabe. */
@@ -517,15 +538,15 @@ export function aplicarEstilo(estilo: Estilo, doc: Document = document, opciones
   // que es el de noche; solo cuenta como «cambio» si lo pide quien llama.
   const anterior = (raiz.dataset.tema ?? (opciones.transicion ? 'noche' : undefined)) as ModoVisual | undefined;
   const cambia = !!anterior && anterior !== e.modo;
-  if (cambia && opciones.transicion !== false) {
-    // Hacia un modo oscuro (atardecer, noche), el velo del anochecer; hacia uno claro, el del amanecer.
-    transicionAtardecer(doc, !esClaro(e.modo));
-    ultimoCambioConTransicion = Date.now();
-  }
-  for (const [k, v] of Object.entries(vars)) raiz.style.setProperty(k, v);
-  raiz.dataset.tema = e.modo;
   const esquema = esClaro(e.modo) ? 'light' : 'dark';
-  raiz.style.colorScheme = esquema;
+  const pintar = () => {
+    for (const [k, v] of Object.entries(vars)) raiz.style.setProperty(k, v);
+    raiz.dataset.tema = e.modo;
+    raiz.style.colorScheme = esquema;
+  };
+  // Hacia un modo oscuro (atardecer, noche), el cielo del anochecer; hacia uno claro, el del amanecer.
+  if (!cambia || opciones.transicion === false) pintar();
+  else if (transicionAtardecer(doc, !esClaro(e.modo), pintar)) ultimoCambioConTransicion = Date.now();
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--ink-900']);
   doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', esquema);
   const favicon = faviconDataUrl(e);

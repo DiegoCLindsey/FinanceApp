@@ -371,17 +371,43 @@ describe('amanecer y atardecer, transición, saturación y brillo', () => {
     );
   });
 
-  it('al cambiar de modo hay transición (clase en <html> y velo cálido); sin cambio, no', () => {
+  it('al cambiar de modo usa View Transitions con el cielo que toca; sin cambio, no', () => {
     document.documentElement.removeAttribute('style');
+    document.documentElement.className = '';
     document.documentElement.dataset.tema = 'noche';
-    document.body.innerHTML = '';
-    aplicarEstilo({ modo: 'noche', tono: 160 });
-    expect(document.getElementById('tema-velo')).toBeNull();
+    let terminar = () => {};
+    const llamadas: string[] = [];
+    const doc = document as unknown as { startViewTransition?: (f: () => void) => unknown };
+    doc.startViewTransition = (actualizar: () => void) => {
+      llamadas.push(document.documentElement.className);
+      actualizar();
+      return { finished: new Promise<void>((r) => (terminar = r)) };
+    };
+    try {
+      aplicarEstilo({ modo: 'noche', tono: 160 });
+      expect(llamadas).toHaveLength(0);
+      aplicarEstilo({ modo: 'dia', tono: 160 });
+      expect(llamadas[0]).toContain('tema-vt--amanece');
+      expect(document.documentElement.dataset.tema).toBe('dia');
+      expect(document.documentElement.classList.contains('tema-en-transicion')).toBe(true);
+      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: false });
+      expect(llamadas).toHaveLength(1);
+      expect(document.documentElement.dataset.tema).toBe('noche');
+      aplicarEstilo({ modo: 'dia', tono: 160 }, document, { transicion: false });
+      aplicarEstilo({ modo: 'noche', tono: 160 });
+      expect(llamadas[1]).toContain('tema-vt--anochece');
+    } finally {
+      delete doc.startViewTransition;
+    }
+    terminar();
+  });
+
+  it('sin View Transitions el cambio es directo', () => {
+    document.documentElement.className = '';
+    document.documentElement.dataset.tema = 'noche';
     aplicarEstilo({ modo: 'dia', tono: 160 });
-    expect(document.documentElement.classList.contains('tema-en-transicion')).toBe(true);
-    expect(document.getElementById('tema-velo')?.className).toContain('amanece');
-    aplicarEstilo({ modo: 'noche', tono: 160 });
-    expect(document.getElementById('tema-velo')?.className).toContain('anochece');
+    expect(document.documentElement.dataset.tema).toBe('dia');
+    expect(document.documentElement.classList.contains('tema-vt')).toBe(false);
   });
 
   it('saturación y brillo: por defecto no cambian nada, se acotan, y el texto de los botones se sigue leyendo', () => {
