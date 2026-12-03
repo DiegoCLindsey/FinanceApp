@@ -379,3 +379,69 @@ export function agruparOHLC(extracto: CashEvent[], ventana: VentanaOHLC): VelaOH
 
   return velas;
 }
+
+// ── Velas del saldo REAL, y comparativa con la previsión ─────────────────────
+
+export interface PuntoSaldoReal {
+  fecha: ISODate;
+  saldo: number;
+}
+
+/**
+ * Velas del saldo real: las mismas reglas que agruparOHLC, pero con los saldos
+ * reales conocidos (los que se apuntan, o los semanales calculados de los
+ * movimientos) en vez del extracto previsto. Cada vela abre donde cerró la
+ * anterior; la primera, con su primer saldo. `eventos` es cuántos saldos
+ * reales hay en el periodo. Los puntos pueden venir desordenados.
+ */
+export function agruparOHLCReal(puntos: PuntoSaldoReal[], ventana: VentanaOHLC): VelaOHLC[] {
+  const clave = (fecha: ISODate) => (ventana === 'mes' ? fecha.slice(0, 7) : fecha.slice(0, 4));
+  const primerDia = (periodo: string) => (ventana === 'mes' ? `${periodo}-01` : `${periodo}-01-01`);
+  const ordenados = [...puntos].sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const velas: VelaOHLC[] = [];
+  let actual: VelaOHLC | null = null;
+  for (const p of ordenados) {
+    const periodo = clave(p.fecha);
+    if (!actual || actual.periodo !== periodo) {
+      const apertura: number = actual ? actual.cierre : p.saldo;
+      actual = {
+        periodo,
+        inicio: primerDia(periodo),
+        apertura,
+        cierre: p.saldo,
+        maximo: Math.max(apertura, p.saldo),
+        minimo: Math.min(apertura, p.saldo),
+        eventos: 0,
+      };
+      velas.push(actual);
+    }
+    actual.cierre = p.saldo;
+    if (p.saldo > actual.maximo) actual.maximo = p.saldo;
+    if (p.saldo < actual.minimo) actual.minimo = p.saldo;
+    actual.eventos += 1;
+  }
+  return velas;
+}
+
+export interface ComparativaOHLC {
+  periodo: string;
+  real: VelaOHLC;
+  /** La vela prevista del mismo periodo; null si la previsión no lo cubre. */
+  previsto: VelaOHLC | null;
+  /** Cierre real menos cierre previsto (positivo: acabaste con más de lo previsto). */
+  diferenciaCierre: number | null;
+  /** La misma diferencia en % del cierre previsto (null si este es 0). */
+  diferenciaPct: number | null;
+}
+
+/** Empareja cada vela real con la prevista del mismo periodo. */
+export function compararOHLC(real: VelaOHLC[], previsto: VelaOHLC[]): ComparativaOHLC[] {
+  const porPeriodo = new Map(previsto.map((v) => [v.periodo, v]));
+  return real.map((r) => {
+    const p = porPeriodo.get(r.periodo) ?? null;
+    const diferenciaCierre = p ? Math.round((r.cierre - p.cierre) * 100) / 100 : null;
+    const diferenciaPct =
+      p && diferenciaCierre !== null && Math.abs(p.cierre) > 0.005 ? (diferenciaCierre / Math.abs(p.cierre)) * 100 : null;
+    return { periodo: r.periodo, real: r, previsto: p, diferenciaCierre, diferenciaPct };
+  });
+}

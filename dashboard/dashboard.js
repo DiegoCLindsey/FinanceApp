@@ -4,6 +4,9 @@ const DashboardModule = (() => {
   // Eje Y de «Evolución del saldo» en escala logarítmica. Como chartMode, es
   // un toggle visual que sobrevive a los repintados pero no se guarda.
   let escalaLog=false;
+  // Velas: «Real vs previsto» compara las velas del saldo real con las de la
+  // previsión (renderChartVelasComparadas). Toggle visual, como chartMode.
+  let velasComparar=false;
   // «Este mes» / «Periodo seleccionado»: un único selector para las dos
   // secciones que lo usan (Resumen y Préstamos) — mismo patrón que
   // `ventanaVelas` (mensual/anual) para las velas: un modo, no dos vistas
@@ -569,6 +572,17 @@ const DashboardModule = (() => {
     sello.textContent = 'Actualizado ' + _ultimaActualizacion.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
   }
 
+  function toggleVelasComparar() {
+    velasComparar = !velasComparar;
+    if (_repintarGraficas(['saldo'])) {
+      document.querySelectorAll('[data-velas-comparar]').forEach(b => {
+        b.classList.toggle('active', velasComparar);
+        b.setAttribute('aria-pressed', String(velasComparar));
+      });
+      return;
+    }
+    render();
+  }
   function setVentanaVelas(v) {
     ventanaVelas = v;
     if (_repintarGraficas(['saldo'])) { _marcarActivo('ventanaVelas', v); return; }
@@ -1272,6 +1286,7 @@ const DashboardModule = (() => {
               <div class="period-selector" data-velas-ventana style="${chartMode==='velas'?'':'display:none'}">
                 <button class="period-btn ${ventanaVelas==='mes'?'active':''}" data-toggle="ventanaVelas" data-valor="mes" onclick="DashboardModule.setVentanaVelas('mes')">Mensual</button>
                 <button class="period-btn ${ventanaVelas==='anio'?'active':''}" data-toggle="ventanaVelas" data-valor="anio" onclick="DashboardModule.setVentanaVelas('anio')">Anual</button>
+                <button class="period-btn ${velasComparar?'active':''}" data-velas-comparar aria-pressed="${velasComparar}" onclick="DashboardModule.toggleVelasComparar()" title="Compara las velas del saldo real con las de la previsión, y cuánto se desvía al cierre de cada periodo">Real vs previsto</button>
               </div>
             </span>
             <div class="period-selector">
@@ -2128,6 +2143,13 @@ const DashboardModule = (() => {
    */
   function renderChartVelas(extracto, ctx) {
     if (!ctx) return;
+    const nota = document.querySelector('[data-velas-nota]');
+    if (nota) {
+      nota.textContent = velasComparar
+        ? 'Vela sólida: el saldo real (los saldos que has apuntado o los calculados de tus movimientos). Contorno: lo que preveía la app para ese periodo; con «Corregir con saldo real», previsto desde el último saldo real. La línea es la diferencia al cierre: por encima de cero, acabaste con más de lo previsto.'
+        : 'Cada vela abre donde cerró la anterior. El cuerpo va de apertura a cierre —verde si el saldo sube, rojo si baja— y la mecha marca el máximo y el mínimo del periodo.';
+    }
+    if (velasComparar) return renderChartVelasComparadas(extracto, ctx);
     const dash = window.FinanceApp?.engine?.dashboard;
     if (!dash?.agruparOHLC) return _avisoGrafica(ctx, 'Las velas las calcula el módulo principal, que no se ha cargado.');
     const velas = dash.agruparOHLC(extracto, ventanaVelas);
@@ -2209,6 +2231,140 @@ const DashboardModule = (() => {
             type: escalaLog ? 'logarithmic' : 'linear',
             ticks: { color: colorTema('text3'), callback: v => FinanceMath.eur(v) },
             grid: { color: c => c.tick.value === 0 ? rgbaTema('contrast-rgb', 0.22) : rgbaTema('contrast-rgb', 0.07) },
+          },
+        },
+      },
+    });
+  }
+
+  /**
+   * «Real vs previsto»: por cada mes (o año) con saldos reales, la vela del
+   * saldo real —sólida— sobre la vela que preveía la app —contorno—, y la
+   * diferencia al cierre (real − previsto) en un eje propio. La previsión es la
+   * del extracto, así que le afecta «Corregir con saldo real»: corregida, cada
+   * periodo se prevé desde el último saldo real y la diferencia es el error de
+   * ese periodo; sin corregir, el error se va acumulando.
+   */
+  function renderChartVelasComparadas(extracto, ctx) {
+    const dash = window.FinanceApp?.engine?.dashboard;
+    if (!dash?.agruparOHLCReal) return _avisoGrafica(ctx, 'Las velas las calcula el módulo principal, que no se ha cargado.');
+    const config = State.get('config');
+    const hoy = _fechaLocal(new Date());
+    const cuentas = State.get('accounts').filter(a => a.activo && (filtroAccounts.length === 0 || filtroAccounts.includes(a._id)));
+    // Fechas con saldo real conocido de alguna cuenta (hasta hoy). El saldo de
+    // cada fecha es la suma de saldoEnFecha, la misma regla que el histórico.
+    const fechas = new Set();
+    for (const a of cuentas) {
+      if (a.fechaInicialSaldo) fechas.add(a.fechaInicialSaldo);
+      for (const h of (a.historicoSaldos || [])) fechas.add(h.fecha);
+    }
+    const puntos = [...fechas].filter(f => f && f <= hoy && f <= config.dashboardEnd).sort()
+      .map(fecha => ({ fecha, saldo: cuentas.reduce((s, a) => s + FinanceMath.saldoEnFecha(a, fecha), 0) }));
+    const clave = f => ventanaVelas === 'mes' ? f.slice(0, 7) : f.slice(0, 4);
+    const desde = clave(config.dashboardStart);
+    // Los puntos anteriores al periodo cuentan para la apertura de la primera vela.
+    const reales = dash.agruparOHLCReal(puntos, ventanaVelas).filter(v => v.periodo >= desde);
+    if (reales.length === 0) return _avisoGrafica(ctx, 'No hay saldos reales en el periodo: apúntalos en Cuentas → Histórico de saldos, o importa los movimientos del banco.');
+    // Con «Corregir con saldo real», en cada corrección la previsión vuelve al
+    // saldo real: comparada tal cual, cerraría siempre igual que lo real y la
+    // diferencia saldría 0. Lo que interesa es lo que la app PREVEÍA antes de
+    // corregir (saldoPrevisto): ese punto es el error del periodo, previsto
+    // desde el último saldo real. Lo de después sigue desde lo real.
+    const extractoPrevision = extracto.map(e => e.sourceType === 'ajuste-saldo-real'
+      ? { ...e, delta: 0, saldoAcum: typeof e.saldoPrevisto === 'number' ? e.saldoPrevisto : e.saldoAcum }
+      : e);
+    const comp = dash.compararOHLC(reales, dash.agruparOHLC(extractoPrevision, ventanaVelas));
+
+    const VERDE = '#2ee6a8', ROJO = '#ff6b6b';
+    const sube = v => v.cierre >= v.apertura;
+    const cuerpo = v => {
+      if (Math.abs(v.cierre - v.apertura) > 0.005) return [Math.min(v.apertura, v.cierre), Math.max(v.apertura, v.cierre)];
+      const eps = Math.max(1, Math.abs(v.apertura) * 0.001);
+      return [v.apertura - eps, v.apertura + eps];
+    };
+    const signo = n => (n > 0 ? '+' : n < 0 ? '−' : '') + FinanceMath.eur(Math.abs(n));
+
+    charts.saldo = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: comp.map(c => c.periodo),
+        datasets: [
+          {
+            label: 'Previsto',
+            data: comp.map(c => c.previsto ? cuerpo(c.previsto) : null),
+            backgroundColor: rgbaTema('contrast-rgb', 0.06),
+            borderColor: colorTema('text3'),
+            borderWidth: 1.5, borderSkipped: false,
+            barPercentage: 0.8, categoryPercentage: 0.9, grouped: false, order: 4,
+          },
+          {
+            label: 'Real (máx.–mín.)',
+            data: comp.map(c => [c.real.minimo, c.real.maximo]),
+            backgroundColor: comp.map(c => (sube(c.real) ? VERDE : ROJO) + '66'),
+            barPercentage: 0.08, categoryPercentage: 0.9, grouped: false, order: 3,
+          },
+          {
+            label: 'Real',
+            data: comp.map(c => cuerpo(c.real)),
+            backgroundColor: comp.map(c => sube(c.real) ? VERDE : ROJO),
+            barPercentage: 0.42, categoryPercentage: 0.9, grouped: false, order: 2,
+          },
+          {
+            type: 'line',
+            label: 'Real − previsto (al cierre)',
+            data: comp.map(c => c.diferenciaCierre),
+            yAxisID: 'y2',
+            // Violeta y no el acento: con la paleta menta, el acento es el mismo
+            // verde que las velas que suben y la línea se confundía con ellas.
+            borderColor: colorTema('violet'), backgroundColor: colorTema('violet'),
+            borderWidth: 2, pointRadius: 3.5, pointHoverRadius: 5, tension: 0, spanGaps: true, order: 1,
+          },
+        ],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        animation: { duration: 450 },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            display: true,
+            labels: { color: colorTema('text2'), font: { size: 11 }, boxWidth: 12, filter: i => i.text !== 'Real (máx.–mín.)' },
+          },
+          tooltip: {
+            backgroundColor: colorTema('ink-800'), borderColor: rgbaTema('contrast-rgb', 0.12), borderWidth: 1,
+            titleColor: colorTema('text2'), bodyColor: colorTema('text'),
+            // Un único tooltip por periodo, con todo.
+            filter: item => item.datasetIndex === 2,
+            callbacks: {
+              title: items => items[0].label,
+              label: item => {
+                const c = comp[item.dataIndex];
+                const r = c.real, p = c.previsto;
+                const lineas = [
+                  ` Real:     ${FinanceMath.eur(r.apertura)} → ${FinanceMath.eur(r.cierre)}  (máx. ${FinanceMath.eur(r.maximo)}, mín. ${FinanceMath.eur(r.minimo)})`,
+                  p ? ` Previsto: ${FinanceMath.eur(p.apertura)} → ${FinanceMath.eur(p.cierre)}  (máx. ${FinanceMath.eur(p.maximo)}, mín. ${FinanceMath.eur(p.minimo)})` : ' Previsto: la previsión no cubre este periodo',
+                ];
+                if (c.diferenciaCierre !== null) {
+                  lineas.push(` Al cierre: ${signo(c.diferenciaCierre)}${c.diferenciaPct !== null ? ` (${c.diferenciaPct >= 0 ? '+' : '−'}${Math.abs(c.diferenciaPct).toFixed(1)} %)` : ''} ${c.diferenciaCierre >= 0 ? 'más' : 'menos'} de lo previsto`);
+                }
+                lineas.push(` ${r.eventos} saldo${r.eventos !== 1 ? 's' : ''} real${r.eventos !== 1 ? 'es' : ''} en el periodo`);
+                return lineas;
+              },
+            },
+          },
+        },
+        scales: {
+          x: { ticks: { color: colorTema('text3'), maxTicksLimit: 14 }, grid: { display: false }, stacked: false },
+          y: {
+            type: escalaLog ? 'logarithmic' : 'linear',
+            ticks: { color: colorTema('text3'), callback: v => FinanceMath.eur(v) },
+            grid: { color: c => c.tick.value === 0 ? rgbaTema('contrast-rgb', 0.22) : rgbaTema('contrast-rgb', 0.07) },
+          },
+          y2: {
+            position: 'right',
+            title: { display: true, text: 'Real − previsto', color: colorTema('text3'), font: { size: 11 } },
+            ticks: { color: colorTema('violet'), callback: v => signo(v) },
+            grid: { drawOnChartArea: false },
           },
         },
       },
@@ -2678,7 +2834,7 @@ const DashboardModule = (() => {
     render();
   }
 
-  return { render, abrir, actualizar, toggleContarImprevistos, toggleCorregirSaldo, setVentanaVelas, setDashScope, setDashTab, limpiarSimulaciones, applyConfig, applyPreset, setChartMode, toggleEscalaLog, setTagGroupsMode, toggleTag, toggleTagGrupo, toggleGruposPanel, toggleTagCategoria, toggleAccFilter, clearAccFilter, toggleCriticos, toggleConfig, toggleAnalisis, verDetalleDistribucionMedia };
+  return { render, abrir, actualizar, toggleContarImprevistos, toggleCorregirSaldo, setVentanaVelas, setDashScope, setDashTab, limpiarSimulaciones, applyConfig, applyPreset, setChartMode, toggleEscalaLog, toggleVelasComparar, setTagGroupsMode, toggleTag, toggleTagGrupo, toggleGruposPanel, toggleTagCategoria, toggleAccFilter, clearAccFilter, toggleCriticos, toggleConfig, toggleAnalisis, verDetalleDistribucionMedia };
 })();
 
 // Publicado para el paquete nuevo: ver la nota al final de common/state.js.

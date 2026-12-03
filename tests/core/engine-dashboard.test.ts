@@ -429,3 +429,46 @@ describe('velas OHLC del saldo', () => {
     expect(velas[1].cierre).toBeGreaterThan(velas[1].apertura); // febrero, alcista
   });
 });
+
+describe('velas del saldo real y comparativa con la previsión', () => {
+  it('agrupa los saldos reales por mes: abre donde cerró el anterior, máximo y mínimo incluyen la apertura', async () => {
+    const { agruparOHLCReal } = await import('@/engine/dashboard');
+    const velas = agruparOHLCReal(
+      [
+        { fecha: '2026-02-10', saldo: 900 },
+        { fecha: '2026-01-05', saldo: 1000 },
+        { fecha: '2026-01-31', saldo: 1200 },
+        { fecha: '2026-02-28', saldo: 1500 },
+      ],
+      'mes',
+    );
+    expect(velas.map((v) => [v.periodo, v.apertura, v.cierre, v.maximo, v.minimo, v.eventos])).toEqual([
+      ['2026-01', 1000, 1200, 1200, 1000, 2],
+      ['2026-02', 1200, 1500, 1500, 900, 2],
+    ]);
+    expect(agruparOHLCReal([], 'anio')).toEqual([]);
+  });
+
+  it('empareja con la previsión del mismo periodo y calcula la diferencia al cierre', async () => {
+    const { agruparOHLCReal, compararOHLC } = await import('@/engine/dashboard');
+    const real = agruparOHLCReal(
+      [
+        { fecha: '2026-01-31', saldo: 1100 },
+        { fecha: '2026-02-28', saldo: 800 },
+        { fecha: '2026-03-31', saldo: 700 },
+      ],
+      'mes',
+    );
+    const previsto = [
+      { periodo: '2026-01', inicio: '2026-01-01', apertura: 1000, cierre: 1000, maximo: 1000, minimo: 1000, eventos: 1 },
+      { periodo: '2026-02', inicio: '2026-02-01', apertura: 1000, cierre: 1000, maximo: 1000, minimo: 900, eventos: 2 },
+    ];
+    const c = compararOHLC(real, previsto);
+    expect(c.map((x) => [x.periodo, x.diferenciaCierre])).toEqual([
+      ['2026-01', 100],
+      ['2026-02', -200],
+      ['2026-03', null], // la previsión no cubre marzo
+    ]);
+    expect(c[1].diferenciaPct).toBeCloseTo(-20, 6);
+  });
+});
