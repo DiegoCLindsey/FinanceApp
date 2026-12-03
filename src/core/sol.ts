@@ -1,6 +1,7 @@
 // ── core/sol ──────────────────────────────────────────────────────────────────
-// Salida y puesta del sol en un lugar y una fecha, para cambiar solo entre el
-// modo día y el modo noche (ui/tema), como hacen los mapas.
+// Salida y puesta del sol en un lugar y una fecha, para que el modo
+// automático (ui/tema) pase solo por noche, amanecer, día y atardecer, como
+// hacen los mapas.
 //
 // Es la «ecuación del amanecer» de siempre (la aproximación del NOAA): con un
 // par de minutos de error, que para decidir el color de la pantalla sobra. Se
