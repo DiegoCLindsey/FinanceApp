@@ -250,7 +250,7 @@ export const AYUDAS_FORMULARIO: AyudaFormulario[] = [
       campo(
         'estilo-auto',
         'Automático según el sol',
-        'Sigue al sol, como los mapas: amanecer (tonos cálidos y claros) al clarear, día con el sol alto, atardecer (cálidos y oscuros) cuando baja y noche al oscurecer. Cada cambio es un fundido suave. El lugar se estima por la zona horaria; con «Usar mi ubicación exacta» se afina.',
+        'Sigue al sol, como los mapas: amanecer (tonos cálidos y claros) al clarear, día con el sol alto, atardecer (cálidos y oscuros) cuando baja y noche al oscurecer. Amanecer y atardecer llevan un cielo de color desde una esquina que crece según avanza la fase, y cada cambio es un fundido suave, pasando por las fases de en medio. El lugar se estima por la zona horaria; con «Usar mi ubicación exacta» se afina.',
       ),
       zona(
         '[data-estilo-tono]',

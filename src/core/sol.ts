@@ -102,6 +102,16 @@ export function faseSol(ahora: Date, lugar: Coordenadas): FaseSol {
   return 'atardecer';
 }
 
+/** Cuánto lleva de su fase el amanecer o el atardecer (0 al empezar, 1 al acabar); 0,5 si no aplica. */
+export function progresoFase(ahora: Date, lugar: Coordenadas, fase: FaseSol): number {
+  const l = limitesFases(ahora, lugar);
+  if (!l || (fase !== 'amanecer' && fase !== 'atardecer')) return 0.5;
+  const [desde, hasta] = fase === 'amanecer' ? [l.alba, l.diaDesde] : [l.diaHasta, l.ocaso];
+  const total = hasta.getTime() - desde.getTime();
+  if (total <= 0) return 0.5;
+  return Math.min(1, Math.max(0, (ahora.getTime() - desde.getTime()) / total));
+}
+
 /**
  * El próximo momento en que cambia la fase (alba, pleno día, atardecer u
  * ocaso), buscando hasta una semana adelante; `null` si no cambia en ese

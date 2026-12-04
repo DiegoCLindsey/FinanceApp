@@ -25,7 +25,7 @@
 // está el dispositivo, noche el resto (core/sol). Sin pedir permisos, el lugar
 // se estima por la zona horaria; la ubicación exacta solo si se pide a mano.
 
-import { faseSol, limitesFases, proximoCambio, ubicacionPorZona, zonaDelDispositivo, type Coordenadas } from '@/core/sol';
+import { faseSol, limitesFases, progresoFase, proximoCambio, ubicacionPorZona, zonaDelDispositivo, type Coordenadas } from '@/core/sol';
 
 /** Los modos que se eligen a mano. */
 export type ModoEstilo = 'noche' | 'dia';
@@ -515,75 +515,156 @@ function actualizarIconoTactil(doc: Document, e: EstiloVisual): void {
 
 // ── Aplicar ────────────────────────────────────────────────────────────────
 
-// ── Transición «atardecer» ───────────────────────────────────────────────────
-// Al cambiar de modo (a mano o porque el sol ha salido o se ha puesto), la app
-// se funde en 1,3 s pasando por un cielo cálido: dorado y malva al oscurecer,
-// melocotón y celeste al aclarar.
+// ── Recorrido por las fases ──────────────────────────────────────────────────
+// Un cambio de modo no salta de golpe: recorre las fases de en medio, cada
+// una con su fundido.
+//  · A mano: de día a noche pasando por el atardecer; de noche a día, por el
+//    amanecer.
+//  · Automático: cada cambio de fase es un paso; si se han saltado varias (al
+//    volver a la app horas después), las recorre en orden de reloj.
 //
-// Va con View Transitions: el navegador hace una foto de antes y otra de
-// después y las funde en la GPU (ui.css, ::view-transition-*). Interpolar las
-// variables de color en cada fotograma obligaba a recalcular el estilo y
-// repintar toda la página 60 veces por segundo, y en móviles se notaba. Sin
-// View Transitions (navegadores antiguos) o con «reducir movimiento», el
-// cambio es directo.
+// Cada paso va con View Transitions: el navegador hace una foto de antes y
+// otra de después y las funde en la GPU. Interpolar las variables de color en
+// cada fotograma obligaba a repintar toda la página 60 veces por segundo, y en
+// móviles se notaba. Sin View Transitions (navegadores antiguos) o con
+// «reducir movimiento», el cambio es directo.
+//
+// Amanecer y atardecer llevan además un cielo: un degradado desde una esquina
+// (.cielo-fase, ui.css) que en el automático gana terreno según avanza la
+// fase, del 35 % al 75 %.
 
-export const DURACION_TRANSICION_MS = 1300;
+export const DURACION_FASE_MS = 1100;
+/** Respiro entre un paso y el siguiente, para que la fase de en medio se vea. */
+const PAUSA_ENTRE_FASES_MS = 150;
+const ORDEN_FASES: ModoVisual[] = ['noche', 'amanecer', 'dia', 'atardecer'];
+
+/** Las fases por las que pasa un cambio, incluidas la de salida y la de llegada. */
+export function caminoFases(de: ModoVisual, a: ModoVisual, automatico: boolean): ModoVisual[] {
+  if (de === a) return [de];
+  if (automatico) {
+    const camino: ModoVisual[] = [de];
+    let i = ORDEN_FASES.indexOf(de);
+    while (camino[camino.length - 1] !== a) {
+      i = (i + 1) % ORDEN_FASES.length;
+      camino.push(ORDEN_FASES[i]);
+    }
+    return camino;
+  }
+  const medio: ModoVisual | null = esClaro(de) && !esClaro(a) ? 'atardecer' : !esClaro(de) && esClaro(a) ? 'amanecer' : null;
+  return medio && medio !== de && medio !== a ? [de, medio, a] : [de, a];
+}
+
+/** Cuánto cubre el cielo de amanecer o atardecer (en %): 35 al empezar la fase, 75 al acabar. */
+export const cubreCielo = (progreso: number) => Math.round((35 + 40 * Math.min(1, Math.max(0, progreso))) * 10) / 10;
+
+/** El progreso de la fase en curso del automático (0 a 1); a mano, la mitad. */
+export function progresoDelCielo(estilo: Estilo, fase: ModoVisual, ahora: Date = new Date()): number {
+  const e = normalizarEstilo(estilo);
+  if (!e.automatico || modoEfectivo(e, ahora) !== fase) return 0.5;
+  return progresoFase(ahora, lugarDe(e), fase);
+}
+
+function ponerCielo(doc: Document, progreso: number): void {
+  doc.querySelector<HTMLElement>('.cielo-fase')?.style.setProperty('--cubre', `${cubreCielo(progreso)}%`);
+}
+
+/** Para el temporizador de main: que el cielo siga creciendo con la hora. */
+export function refrescarCielo(estilo: Estilo, doc: Document = document, ahora: Date = new Date()): void {
+  if (recorrido) return;
+  const fase = doc.documentElement.dataset.tema as ModoVisual | undefined;
+  if (fase === 'amanecer' || fase === 'atardecer') ponerCielo(doc, progresoDelCielo(estilo, fase, ahora));
+}
 
 type DocConVT = Document & {
   startViewTransition?: (actualizar: () => void) => { finished: Promise<unknown> };
 };
 
-/** Aplica `pintar` con la transición si se puede; devuelve si la hubo. */
-function transicionAtardecer(doc: Document, haciaOscuro: boolean, pintar: () => void): boolean {
-  const win = doc.defaultView;
-  const d = doc as DocConVT;
-  if (!win || !d.startViewTransition || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    pintar();
-    return false;
-  }
-  const raiz = doc.documentElement;
-  const sentido = haciaOscuro ? 'tema-vt--anochece' : 'tema-vt--amanece';
-  raiz.classList.add('tema-vt', sentido);
-  const limpiar = () => raiz.classList.remove('tema-vt', 'tema-vt--anochece', 'tema-vt--amanece', 'tema-en-transicion');
-  try {
-    // tema-en-transicion dentro de la actualización: la foto de «antes» guarda
-    // la F de neón encendida y la de «después» la tiene apagada; se vuelve a
-    // encender (con su parpadeo) al acabar.
-    const vt = d.startViewTransition(() => {
-      raiz.classList.add('tema-en-transicion');
-      pintar();
-    });
-    vt.finished.then(limpiar, limpiar);
-  } catch {
-    limpiar();
-    pintar();
-    return false;
-  }
-  return true;
+interface Recorrido {
+  pasos: ModoVisual[];
+  /** Índice de la fase que se ve (o que se está pintando). */
+  i: number;
+  cancelado: boolean;
+  /** Cómo pintar una fase: se actualiza si llega otro estilo con el mismo destino. */
+  pintar: (fase: ModoVisual) => void;
 }
+let recorrido: Recorrido | null = null;
+let finTransicion = 0;
 
-/** Si el último aplicarEstilo cambió de modo, con transición: quien repinte lienzos (gráficas) espera a que acabe. */
-let ultimoCambioConTransicion = 0;
-export const msHastaFinDeTransicion = () => Math.max(0, ultimoCambioConTransicion + DURACION_TRANSICION_MS - Date.now());
+/** Lo que falta para acabar el recorrido en curso: quien repinte lienzos (gráficas) espera. */
+export const msHastaFinDeTransicion = () => Math.max(0, finTransicion - Date.now());
+
+const puedeAnimar = (doc: Document) => {
+  const win = doc.defaultView;
+  return !!win && !!(doc as DocConVT).startViewTransition && !win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+};
+
+function recorrer(doc: Document, pasos: ModoVisual[], pintar: (fase: ModoVisual) => void): void {
+  const raiz = doc.documentElement;
+  const d = doc as DocConVT;
+  const win = doc.defaultView!;
+  const r: Recorrido = { pasos, i: 0, cancelado: false, pintar };
+  recorrido = r;
+  raiz.classList.add('tema-vt');
+  finTransicion = Date.now() + (pasos.length - 1) * (DURACION_FASE_MS + PAUSA_ENTRE_FASES_MS) + 100;
+  const terminar = () => {
+    if (recorrido !== r) return;
+    recorrido = null;
+    // Sin tema-en-transicion, la F de neón se enciende (con su parpadeo) si se ha llegado a una fase oscura.
+    raiz.classList.remove('tema-vt', 'tema-en-transicion');
+  };
+  const siguiente = () => {
+    if (r.cancelado) return;
+    if (r.i >= pasos.length - 1) return terminar();
+    r.i++;
+    const fase = pasos[r.i];
+    const pintarPaso = () => {
+      // Dentro de la actualización: la foto de «antes» guarda la F de neón y la
+      // de «después» ya no; vuelve al final del recorrido.
+      raiz.classList.add('tema-en-transicion');
+      r.pintar(fase);
+    };
+    let fin: Promise<unknown>;
+    try {
+      fin = d.startViewTransition!(pintarPaso).finished;
+    } catch {
+      pintarPaso();
+      fin = Promise.resolve();
+    }
+    const seguir = () => (r.i < pasos.length - 1 ? win.setTimeout(siguiente, PAUSA_ENTRE_FASES_MS) : siguiente());
+    fin.then(seguir, seguir);
+  };
+  siguiente();
+}
 
 export function aplicarEstilo(estilo: Estilo, doc: Document = document, opciones: { transicion?: boolean } = {}): void {
   const guardado = normalizarEstilo(estilo);
   const e = estiloEfectivo(guardado);
   const vars = variablesDe(e);
   const raiz = doc.documentElement;
-  // Sin data-tema (primera visita, sin espejo) se ve el de la hoja de estilos,
-  // que es el de noche; solo cuenta como «cambio» si lo pide quien llama.
-  const anterior = (raiz.dataset.tema ?? (opciones.transicion ? 'noche' : undefined)) as ModoVisual | undefined;
-  const cambia = !!anterior && anterior !== e.modo;
   const esquema = esClaro(e.modo) ? 'light' : 'dark';
-  const pintar = () => {
-    for (const [k, v] of Object.entries(vars)) raiz.style.setProperty(k, v);
-    raiz.dataset.tema = e.modo;
-    raiz.style.colorScheme = esquema;
+  const pintarFase = (fase: ModoVisual) => {
+    const v = fase === e.modo ? vars : variablesDe({ ...e, modo: fase });
+    for (const [k, valor] of Object.entries(v)) raiz.style.setProperty(k, valor);
+    raiz.dataset.tema = fase;
+    raiz.style.colorScheme = esClaro(fase) ? 'light' : 'dark';
+    if (fase === 'amanecer' || fase === 'atardecer') ponerCielo(doc, progresoDelCielo(guardado, fase));
   };
-  // Hacia un modo oscuro (atardecer, noche), el cielo del anochecer; hacia uno claro, el del amanecer.
-  if (!cambia || opciones.transicion === false) pintar();
-  else if (transicionAtardecer(doc, !esClaro(e.modo), pintar)) ultimoCambioConTransicion = Date.now();
+  if (opciones.transicion !== false && recorrido && !recorrido.cancelado && recorrido.pasos[recorrido.pasos.length - 1] === e.modo) {
+    // Ya va hacia ahí (p. ej. el editor aplica lo que acaba de guardar): que
+    // siga, con los colores de este estilo.
+    recorrido.pintar = pintarFase;
+  } else {
+    // Sin data-tema (primera visita, sin espejo) se ve el de la hoja de
+    // estilos, que es el de noche; solo cuenta como «cambio» si lo pide quien llama.
+    const desde =
+      (recorrido && !recorrido.cancelado ? recorrido.pasos[recorrido.i] : undefined) ??
+      ((raiz.dataset.tema ?? (opciones.transicion ? 'noche' : undefined)) as ModoVisual | undefined);
+    if (recorrido) recorrido.cancelado = true;
+    recorrido = null;
+    raiz.classList.remove('tema-vt', 'tema-en-transicion');
+    if (!desde || desde === e.modo || opciones.transicion === false || !puedeAnimar(doc)) pintarFase(e.modo);
+    else recorrer(doc, caminoFases(desde, e.modo, !!guardado.automatico), pintarFase);
+  }
   doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', vars['--ink-900']);
   doc.querySelector('meta[name="color-scheme"]')?.setAttribute('content', esquema);
   const favicon = faviconDataUrl(e);

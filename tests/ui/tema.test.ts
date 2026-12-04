@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Editor de estilo: modo día/noche y paleta por rotación de tono.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { limitesFases } from '@/core/sol';
 import {
   ESTILO_DEFECTO,
   PALETAS,
@@ -8,6 +9,10 @@ import {
   acentoDe,
   aplicarEstilo,
   avisoDeTono,
+  caminoFases,
+  cubreCielo,
+  msHastaFinDeTransicion,
+  progresoDelCielo,
   contraste,
   faviconSvg,
   instalarEditorEstilo,
@@ -388,35 +393,85 @@ describe('amanecer y atardecer, transición, saturación y brillo', () => {
     );
   });
 
-  it('al cambiar de modo usa View Transitions con el cielo que toca; sin cambio, no', () => {
-    document.documentElement.removeAttribute('style');
-    document.documentElement.className = '';
-    document.documentElement.dataset.tema = 'noche';
-    let terminar = () => {};
-    const llamadas: string[] = [];
+  it('el camino entre fases: a mano por el intermedio, en automático en orden de reloj', () => {
+    expect(caminoFases('dia', 'noche', false)).toEqual(['dia', 'atardecer', 'noche']);
+    expect(caminoFases('noche', 'dia', false)).toEqual(['noche', 'amanecer', 'dia']);
+    expect(caminoFases('dia', 'dia', false)).toEqual(['dia']);
+    expect(caminoFases('amanecer', 'noche', false)).toEqual(['amanecer', 'atardecer', 'noche']);
+    expect(caminoFases('dia', 'atardecer', true)).toEqual(['dia', 'atardecer']);
+    expect(caminoFases('dia', 'noche', true)).toEqual(['dia', 'atardecer', 'noche']);
+    expect(caminoFases('atardecer', 'dia', true)).toEqual(['atardecer', 'noche', 'amanecer', 'dia']);
+  });
+
+  it('el cielo cubre del 35 % al 75 % según avanza la fase; a mano, a mitad', () => {
+    expect(cubreCielo(0)).toBe(35);
+    expect(cubreCielo(1)).toBe(75);
+    expect(cubreCielo(0.5)).toBe(55);
+    const madrid = { lat: 40.4, lon: -3.7 };
+    const auto = { modo: 'noche' as const, tono: 160, automatico: true, ubicacion: madrid };
+    const l = limitesFases(new Date(2026, 2, 10, 12), madrid)!;
+    const mitad = new Date((l.diaHasta.getTime() + l.ocaso.getTime()) / 2);
+    expect(progresoDelCielo(auto, 'atardecer', mitad)).toBeCloseTo(0.5, 1);
+    expect(progresoDelCielo(auto, 'atardecer', new Date(l.ocaso.getTime() - 60_000))).toBeGreaterThan(0.95);
+    expect(progresoDelCielo({ modo: 'noche', tono: 160 }, 'atardecer')).toBe(0.5);
+  });
+
+  describe('recorrido con View Transitions', () => {
     const doc = document as unknown as { startViewTransition?: (f: () => void) => unknown };
-    doc.startViewTransition = (actualizar: () => void) => {
-      llamadas.push(document.documentElement.className);
-      actualizar();
-      return { finished: new Promise<void>((r) => (terminar = r)) };
-    };
-    try {
-      aplicarEstilo({ modo: 'noche', tono: 160 });
-      expect(llamadas).toHaveLength(0);
-      aplicarEstilo({ modo: 'dia', tono: 160 });
-      expect(llamadas[0]).toContain('tema-vt--amanece');
-      expect(document.documentElement.dataset.tema).toBe('dia');
-      expect(document.documentElement.classList.contains('tema-en-transicion')).toBe(true);
-      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: false });
-      expect(llamadas).toHaveLength(1);
-      expect(document.documentElement.dataset.tema).toBe('noche');
-      aplicarEstilo({ modo: 'dia', tono: 160 }, document, { transicion: false });
-      aplicarEstilo({ modo: 'noche', tono: 160 });
-      expect(llamadas[1]).toContain('tema-vt--anochece');
-    } finally {
+    let fotos: string[];
+    beforeEach(() => {
+      document.documentElement.removeAttribute('style');
+      document.documentElement.className = '';
+      document.documentElement.dataset.tema = 'dia';
+      document.body.innerHTML = '<div class="cielo-fase"></div>';
+      fotos = [];
+      doc.startViewTransition = (actualizar: () => void) => {
+        actualizar();
+        fotos.push(document.documentElement.dataset.tema!);
+        return { finished: Promise.resolve() };
+      };
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
       delete doc.startViewTransition;
-    }
-    terminar();
+      vi.useRealTimers();
+    });
+    const avanzar = async () => {
+      for (let k = 0; k < 6; k++) {
+        await Promise.resolve();
+        await vi.advanceTimersByTimeAsync(200);
+      }
+    };
+
+    it('a mano, de día a noche pasa por el atardecer y la F de neón espera al final', async () => {
+      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: true });
+      expect(fotos).toEqual(['atardecer']);
+      expect(document.documentElement.classList.contains('tema-en-transicion')).toBe(true);
+      expect(msHastaFinDeTransicion()).toBeGreaterThan(1000);
+      await avanzar();
+      expect(fotos).toEqual(['atardecer', 'noche']);
+      expect(document.documentElement.dataset.tema).toBe('noche');
+      expect(document.documentElement.classList.contains('tema-en-transicion')).toBe(false);
+      expect(document.documentElement.classList.contains('tema-vt')).toBe(false);
+    });
+
+    it('aplicar dos veces lo mismo (guardar desde el editor) no rompe ni repite el recorrido', async () => {
+      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: true });
+      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: true });
+      await avanzar();
+      expect(fotos).toEqual(['atardecer', 'noche']);
+    });
+
+    it('el atardecer pinta su cielo', () => {
+      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: true });
+      expect(document.querySelector<HTMLElement>('.cielo-fase')!.style.getPropertyValue('--cubre')).toBe('55%');
+    });
+
+    it('sin transición pedida, directo', () => {
+      aplicarEstilo({ modo: 'noche', tono: 160 }, document, { transicion: false });
+      expect(fotos).toEqual([]);
+      expect(document.documentElement.dataset.tema).toBe('noche');
+    });
   });
 
   it('sin View Transitions el cambio es directo', () => {

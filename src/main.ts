@@ -65,6 +65,7 @@ import {
   modoEfectivo,
   msHastaFinDeTransicion,
   normalizarEstilo,
+  refrescarCielo,
   vigilarSol,
   type Estilo,
 } from './ui/tema';
@@ -450,6 +451,9 @@ function bootstrap(): FinanceAppNamespace {
   refrescarEstacion();
   if (typeof window !== 'undefined') {
     window.setInterval(refrescarEstacion, 1_800_000);
+    // El cielo de amanecer y atardecer crece con la hora: un empujón por minuto
+    // (el CSS lo desliza entre uno y otro).
+    window.setInterval(() => refrescarCielo(estiloGuardado()), 60_000);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refrescarEstacion();
     });
