@@ -1,4 +1,4 @@
-// Depends on: State, UI, Router, OnboardingModule, FirebaseService, DropboxService
+// Depends on: State, UI, Router, OnboardingModule, FirebaseService, DropboxService, DriveService
 
 // Fecha civil de HOY en local. `new Date().toISOString().slice(0,10)` devuelve
 // AYER entre medianoche y las 01:00/02:00 en husos con desfase positivo, que es
@@ -174,12 +174,15 @@ const DataIO = (() => {
     UI.toast('Datos importados y subidos a Firebase ✓');
   }
 
+  /** Google Drive (auth/drive-service.js); puede no estar cargado. */
+  const _drive = () => (typeof DriveService !== 'undefined' ? DriveService : null);
+
   // ── Auto-save ────────────────────────────────────────────────────────────────
   function initAutoSave() {
     _stopAutoSave();
     const cfg = State.get('config');
     if (!cfg.autoSave) return;
-    if (!FirebaseService.isConnected() && !DropboxService.isConnected()) return;
+    if (!FirebaseService.isConnected() && !DropboxService.isConnected() && !_drive()?.isConnected()) return;
     const ms = Math.max(1, cfg.autoSaveInterval || 15) * 60 * 1000;
     _autoSaveTimer = setInterval(async () => {
       try {
@@ -270,7 +273,10 @@ const DataIO = (() => {
   function openDataModal() {
     const fbx = FirebaseService.isConnected();
     const dbx = DropboxService.isConnected();
+    const gdx = !!_drive()?.isConnected();
     const cfg = State.get('config');
+    const nube = fbx || dbx || gdx;
+    const modoNube = fbx ? 'firebase' : dbx ? 'dropbox' : 'gdrive';
 
     const fbxSection = fbx ? `
       <div class="dm-section">
@@ -312,7 +318,23 @@ const DataIO = (() => {
         </div>
       </div>` : '';
 
-    const noCloud = (!fbx && !dbx) ? `
+    const gdxSection = gdx ? `
+      <div class="dm-section">
+        <div class="dm-section-head">
+          <span class="dm-badge dm-badge--dropbox">☁ Google Drive</span>
+          <span class="dm-section-email">${_drive().savedEmail().replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</span>
+        </div>
+        <div class="dm-grid">
+          <button class="btn-primary dm-btn" id="dm-gdx-save">Guardar ahora</button>
+          <button class="btn-secondary dm-btn" id="dm-gdx-logout" style="color:var(--red)">Desconectar</button>
+        </div>
+        <div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.5">
+          La copia cifrada está en la carpeta «FinanceApp» de tu Drive. Google da permiso
+          por una hora cada vez: si caduca, la app te pedirá reconectar con un toque.
+        </div>
+      </div>` : '';
+
+    const noCloud = !nube ? `
       <div class="dm-section" style="border-left:3px solid var(--accent)">
         <div style="font-size:13px;font-weight:600;color:var(--text);margin-bottom:6px">Sin copia de seguridad en la nube</div>
         <div style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5">
@@ -321,6 +343,7 @@ const DataIO = (() => {
         <div class="dm-grid">
           <button class="btn-firebase dm-btn" id="dm-connect-firebase" style="font-size:12px">🔥 Firebase</button>
           <button class="btn-dropbox dm-btn" id="dm-connect-dropbox" style="font-size:12px">☁ Dropbox</button>
+          ${_drive()?.disponible() ? '<button class="btn-google dm-btn" id="dm-connect-gdrive" style="font-size:12px">Google Drive</button>' : ''}
         </div>
       </div>` : '';
 
@@ -336,16 +359,33 @@ const DataIO = (() => {
           </div>
           ${_respaldoSection()}
         </div>
-        ${fbxSection}${dbxSection}${noCloud}${(fbx || dbx) ? _bioSection(fbx ? 'firebase' : 'dropbox') : ''}${_sesionSection(cfg, { yaHayCierre: fbx || dbx })}
+        ${fbxSection}${dbxSection}${gdxSection}${noCloud}${nube ? _bioSection(modoNube) : ''}${_sesionSection(cfg, { yaHayCierre: nube })}
       </div>`, 'Administrar datos');
 
     _wireSesionSection();
-    if (fbx || dbx) _wireBioSection(fbx ? 'firebase' : 'dropbox');
+    if (nube) _wireBioSection(modoNube);
 
     // Upgrade to cloud (shown when no cloud connected)
-    if (!fbx && !dbx) {
+    if (!nube) {
       document.getElementById('dm-connect-firebase')?.addEventListener('click', () => AuthModule.connectCloud('firebase'));
       document.getElementById('dm-connect-dropbox')?.addEventListener('click',  () => AuthModule.connectCloud('dropbox'));
+      document.getElementById('dm-connect-gdrive')?.addEventListener('click',   () => AuthModule.connectCloud('gdrive'));
+    }
+
+    // Google Drive
+    if (gdx) {
+      document.getElementById('dm-gdx-save')?.addEventListener('click', async () => {
+        const btn = document.getElementById('dm-gdx-save');
+        btn.disabled = true; btn.textContent = '…';
+        try { await _guardarAhora('Google Drive'); }
+        catch (e) { UI.toast('Error: ' + e.message, 'err'); }
+        finally { btn.disabled = false; btn.textContent = 'Guardar ahora'; }
+      });
+      document.getElementById('dm-gdx-logout')?.addEventListener('click', async () => {
+        if (!window.confirm('¿Desconectar Google Drive?\nLa copia sigue en tu Drive; este dispositivo deja de usarla.')) return;
+        _stopAutoSave();
+        await AuthModule.logout({ olvidarCuenta: true });
+      });
     }
 
     // Local
@@ -548,7 +588,7 @@ const DataIO = (() => {
         // usuario se quedaba fuera sin más, y `toggle`/`graciaRow` habrían
         // dejado de estar en el documento.
         if (!pass) { openDataModal(); return; }
-        const servicio = modo === 'firebase' ? FirebaseService : DropboxService;
+        const servicio = modo === 'firebase' ? FirebaseService : modo === 'gdrive' ? _drive() : DropboxService;
         if (!servicio.esClaveActual(pass)) {
           UI.toast('Esa no es tu clave de cifrado actual.', 'err');
           openDataModal();

@@ -22,9 +22,6 @@
 #   quieres que ambos despliegues convivan en la misma rama gh-pages.
 #   (Ver nota al final del archivo.)
 #
-# Secrets requeridos (opcionales — igual que en deploy.yml):
-#   GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET
-#
 
 name: Deploy Preview (feature branches)
 
@@ -75,20 +72,6 @@ jobs:
 
       - name: Build core bundle (Vite)
         run: npm run build
-
-      # ── 3. Inyectar credenciales de Google Drive ───────────────────────────
-      - name: Inject Google Drive credentials
-        env:
-          GDRIVE_CLIENT_ID:     ${{ secrets.GDRIVE_CLIENT_ID }}
-          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-        run: |
-          if [ -n "$GDRIVE_CLIENT_ID" ] && [ -n "$GDRIVE_CLIENT_SECRET" ]; then
-            echo "✅ Inyectando credenciales de Google Drive..."
-            sed -i "s|%%GDRIVE_CLIENT_ID%%|${GDRIVE_CLIENT_ID}|g"         auth/auth.js
-            sed -i "s|%%GDRIVE_CLIENT_SECRET%%|${GDRIVE_CLIENT_SECRET}|g" auth/auth.js
-          else
-            echo "⚠️  Secrets de Drive no definidos — preview sin soporte Drive."
-          fi
 
       # ── 4. Inyectar banner de preview en index.html ────────────────────────
       - name: Inject preview banner

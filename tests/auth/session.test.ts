@@ -26,6 +26,11 @@ describe('registro de sesión', () => {
     expect(reg).toMatchObject({ modo: 'firebase', email: 'a@b.com', passphrase: 'clave' });
   });
 
+  it('Google Drive es un modo de sesión válido y se relee', () => {
+    createSessionService().abrir({ modo: 'gdrive', email: 'yo@gmail.com', passphrase: 'clave' });
+    expect(createSessionService().leer()).toMatchObject({ modo: 'gdrive', passphrase: 'clave' });
+  });
+
   it('sin sesión abierta no devuelve nada', () => {
     expect(createSessionService().leer()).toBeNull();
     expect(createSessionService().activa).toBe(false);

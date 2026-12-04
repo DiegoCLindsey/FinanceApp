@@ -14,11 +14,11 @@
 // localStorage. Conviene entender qué protege y qué no: el estado completo de
 // la aplicación YA vive en claro en el localStorage de este origen, así que la
 // clave no añade exposición local — lo que protege es la copia subida a la nube
-// frente al proveedor (Firebase/Dropbox nunca ven texto claro). Quien tenga
+// frente al proveedor (Firebase, Dropbox y Google Drive nunca ven texto claro). Quien tenga
 // acceso físico o de script al navegador ya tenía acceso a los datos.
 // Para un equipo compartido, `autoLogoutMinutos` acota la ventana.
 
-export type ModoSesion = 'local' | 'dropbox' | 'firebase';
+export type ModoSesion = 'local' | 'dropbox' | 'firebase' | 'gdrive';
 
 export interface RegistroSesion {
   modo: ModoSesion;
@@ -34,7 +34,7 @@ export interface RegistroSesion {
 
 export const SESSION_KEY = 'financeapp_session';
 
-const MODOS: ModoSesion[] = ['local', 'dropbox', 'firebase'];
+const MODOS: ModoSesion[] = ['local', 'dropbox', 'firebase', 'gdrive'];
 
 /** Valida lo leído de localStorage: puede venir de otra versión o manipulado. */
 function parsear(raw: string | null): RegistroSesion | null {

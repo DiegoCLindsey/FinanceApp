@@ -784,9 +784,9 @@ if (app) {
       const g = globalThis as {
         FirebaseService?: { isConnected?: () => boolean; uploadBackup?: () => Promise<void> };
         DropboxService?: { isConnected?: () => boolean; uploadBackup?: () => Promise<void> };
+        DriveService?: { isConnected?: () => boolean; uploadBackup?: () => Promise<void> };
       };
-      const destino = () =>
-        g.FirebaseService?.isConnected?.() ? g.FirebaseService : g.DropboxService?.isConnected?.() ? g.DropboxService : null;
+      const destino = () => [g.FirebaseService, g.DropboxService, g.DriveService].find((s) => s?.isConnected?.()) ?? null;
       app.ui.avisoGuardado = instalarAvisoGuardado({
         cambios: app.cambios,
         hayDestino: () => destino() !== null,

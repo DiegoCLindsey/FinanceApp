@@ -37,7 +37,7 @@
 const RP_NAME = 'FinanceApp';
 const INFO_HKDF = new TextEncoder().encode('financeapp-bio-passphrase-v1');
 
-export type ModoBiometria = 'firebase' | 'dropbox';
+export type ModoBiometria = 'firebase' | 'dropbox' | 'gdrive';
 
 export interface CredencialGuardada {
   /** id de la credencial WebAuthn, en base64url. */

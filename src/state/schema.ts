@@ -325,7 +325,7 @@ export interface AppConfig {
   saludExcluirHipoteca: boolean;
   saludTagHipoteca: string;
   // Almacenamiento
-  storageMode: 'local' | 'firebase' | 'dropbox';
+  storageMode: 'local' | 'firebase' | 'dropbox' | 'gdrive';
   autoSave: boolean;
   autoSaveInterval: number;
   /**

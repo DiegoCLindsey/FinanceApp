@@ -7,12 +7,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // DROPBOX SERVICE
 //
-// Flujo de usuario:
-//   1. El usuario genera un token de acceso en dropbox.com/developers/apps
-//      (tipo App folder, scopes files.content.read + files.content.write)
-//   2. Pega el token + elige una clave de cifrado en la pantalla de inicio
-//   3. El token se guarda cifrado en localStorage (clave = passphrase del usuario)
-//   4. Los datos se cifran con AES-GCM antes de subir — Dropbox nunca ve texto claro
+// Dos formas de conectar:
+//   · «Conectar con Dropbox» (OAuth con PKCE, si hay App key en
+//     auth/nube-config.js): inicio de sesión normal de Dropbox. Se recibe un
+//     permiso de larga duración (refresh token) que se guarda cifrado con la
+//     passphrase; con él se piden permisos de acceso de 4 h cuando hacen falta.
+//   · Token manual (lo de siempre, avanzado): el usuario genera un token en
+//     dropbox.com/developers/apps y lo pega. Caduca a las 4 h.
+// En los dos casos los datos se cifran con AES-GCM antes de subir: Dropbox
+// nunca ve texto claro.
 //
 // Aislamiento multi-usuario:
 //   Cada token solo da acceso a la carpeta /Apps/<nombre_app>/ del propietario.
@@ -39,6 +42,9 @@ const DropboxService = (() => {
   const LS_TOKEN_META  = 'financeapp_dbx_token_meta'; // { savedAt: ISO string }
 
   let _token      = null;   // access token en claro (solo en memoria)
+  let _refresh    = null;   // refresh token (OAuth), solo en memoria y cifrado en localStorage
+  let _exp        = 0;      // caducidad del access token (OAuth), epoch ms
+  let _pendiente  = null;   // tokens recién recibidos de Dropbox, a la espera de la passphrase
   let _cryptoKey  = null;   // clave AES-GCM derivada de la passphrase (para token local)
   let _passphrase = null;   // passphrase en claro (solo en memoria, para encryptPortable)
 
@@ -97,9 +103,110 @@ const DropboxService = (() => {
     }
     if (!plain?.t) throw new Error('Sesión corrupta. Olvida la cuenta y vuelve a conectar.');
     _token      = plain.t;
+    _refresh    = plain.r || null;
+    _exp        = plain.exp || 0;
     _cryptoKey  = key;
     _passphrase = passphrase;
     return true;
+  }
+
+  // ── OAuth con PKCE («Conectar con Dropbox») ──────────────────────────────────
+  const DBX_AUTHORIZE = 'https://www.dropbox.com/oauth2/authorize';
+  const DBX_TOKEN     = 'https://api.dropboxapi.com/oauth2/token';
+  function oauthDisponible() { return !!OAuthNube.config().dropboxAppKey; }
+  function esOAuth() {
+    if (_refresh) return true;
+    try { return !!JSON.parse(localStorage.getItem(LS_TOKEN_META) || 'null')?.oauth; } catch { return false; }
+  }
+
+  /** Va a Dropbox a iniciar sesión. Vuelve a la app con ?code=… (ver AuthModule.init). */
+  async function iniciarOAuth(motivo = 'conectar') {
+    const appKey = OAuthNube.config().dropboxAppKey;
+    if (!appKey) throw new Error('Dropbox no está configurado en esta instalación.');
+    const { verifier, challenge } = await OAuthNube.pkce();
+    const state = OAuthNube.guardarPendiente({ proveedor: 'dropbox', motivo, verifier });
+    const p = new URLSearchParams({
+      client_id: appKey,
+      response_type: 'code',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      token_access_type: 'offline',
+      redirect_uri: OAuthNube.redirectUri(),
+      state,
+    });
+    globalThis.location.assign(`${DBX_AUTHORIZE}?${p}`);
+  }
+
+  async function _pedirToken(campos) {
+    let resp;
+    resp = await fetch(DBX_TOKEN, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: OAuthNube.config().dropboxAppKey, ...campos }),
+    });
+    const datos = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const e = new Error(datos.error === 'invalid_grant'
+        ? 'Dropbox ha retirado el acceso de la app. Vuelve a conectar.'
+        : 'Dropbox no ha dado acceso (' + (datos.error_description || datos.error || resp.status) + ').');
+      e.code = datos.error === 'invalid_grant' ? 'dbx-revocado' : 'dbx-oauth';
+      throw e;
+    }
+    return datos;
+  }
+
+  /** Procesa la vuelta de Dropbox: cambia el código por los permisos. Devuelve el email de la cuenta. */
+  async function completarOAuth(retorno) {
+    if (retorno.error) {
+      throw new Error(retorno.error === 'access_denied' ? 'Has cancelado el acceso a Dropbox.' : 'Dropbox no ha dado acceso (' + retorno.error + ').');
+    }
+    const datos = await _pedirToken({
+      code: retorno.code,
+      grant_type: 'authorization_code',
+      code_verifier: retorno.verifier,
+      redirect_uri: OAuthNube.redirectUri(),
+    });
+    _pendiente = { t: datos.access_token, r: datos.refresh_token, exp: Date.now() + (datos.expires_in || 14400) * 1000 };
+    try {
+      const resp = await fetch('https://api.dropboxapi.com/2/users/get_current_account', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + _pendiente.t },
+      });
+      return (await resp.json())?.email || '';
+    } catch { return ''; }
+  }
+
+  /** Tras completarOAuth: guarda los permisos cifrados con la passphrase y deja la sesión abierta. */
+  async function setupOAuth(passphrase) {
+    if (!_pendiente) throw new Error('Vuelve a conectar con Dropbox.');
+    if (!passphrase || passphrase.length < 4) throw new Error('La clave de cifrado debe tener al menos 4 caracteres.');
+    const key = await _deriveKey(passphrase);
+    localStorage.setItem(LS_TOKEN, await CryptoService.encrypt(key, _pendiente));
+    localStorage.setItem(LS_TOKEN_META, JSON.stringify({ savedAt: new Date().toISOString(), oauth: true }));
+    _token = _pendiente.t; _refresh = _pendiente.r; _exp = _pendiente.exp;
+    _cryptoKey = key;
+    _passphrase = passphrase;
+  }
+  function descartarPendiente() { _pendiente = null; }
+
+  /** Pide un permiso de acceso nuevo con el de larga duración y lo deja guardado. */
+  async function _refrescar() {
+    const datos = await _pedirToken({ grant_type: 'refresh_token', refresh_token: _refresh });
+    _token = datos.access_token;
+    _exp = Date.now() + (datos.expires_in || 14400) * 1000;
+    try { localStorage.setItem(LS_TOKEN, await CryptoService.encrypt(_cryptoKey, { t: _token, r: _refresh, exp: _exp })); }
+    catch { /* sin almacenamiento: vale para esta sesión */ }
+  }
+
+  /** fetch a la API con el permiso al día: lo renueva si caduca y reintenta una vez si Dropbox lo rechaza. */
+  async function _dbx(url, opciones = {}) {
+    if (_refresh && (!_token || Date.now() > _exp - 60_000)) await _refrescar();
+    const hacer = () => fetch(url, { ...opciones, headers: { ...(opciones.headers || {}), Authorization: 'Bearer ' + _token } });
+    let resp = await hacer();
+    if (resp.status === 401 && _refresh) {
+      await _refrescar();
+      resp = await hacer();
+    }
+    return resp;
   }
 
   // ── Reanudar sesión sin interacción ──────────────────────────────────────────
@@ -111,7 +218,8 @@ const DropboxService = (() => {
     if (!hasSavedSession()) return false;
     try {
       await unlock(passphrase);
-      await _verifyToken(_token);
+      if (_refresh) await _refrescar();
+      else await _verifyToken(_token);
       return true;
     } catch (err) {
       // `fetch` sin red lanza TypeError: eso no dice nada del token.
@@ -133,6 +241,9 @@ const DropboxService = (() => {
 
   function forget() {
     _token      = null;
+    _refresh    = null;
+    _exp        = 0;
+    _pendiente  = null;
     _cryptoKey  = null;
     _passphrase = null;
     localStorage.removeItem(LS_TOKEN);
@@ -149,22 +260,18 @@ const DropboxService = (() => {
   }
 
   function couldBeExpired() {
+    if (esOAuth()) return false;   // con OAuth se renueva solo
     const h = tokenAgeHours();
     return h !== null && h >= 4;
   }
 
   // ── Dropbox API helpers ───────────────────────────────────────────────────────
   async function _apiPost(url, body, extraHeaders = {}) {
-    const resp = await fetch(url, {
+    return _dbx(url, {
       method:  'POST',
-      headers: {
-        Authorization:  'Bearer ' + _token,
-        'Content-Type': 'application/json',
-        ...extraHeaders,
-      },
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
       body: JSON.stringify(body),
     });
-    return resp;
   }
 
   /** Fecha (ms) del backup visto en la última descarga; null si no se sabe. */
@@ -218,10 +325,9 @@ const DropboxService = (() => {
     const cipher = await CryptoService.encryptPortable(_passphrase, snapshot);
     const blob   = new Blob([cipher], { type: 'text/plain' });
 
-    const resp = await fetch('https://content.dropboxapi.com/2/files/upload', {
+    const resp = await _dbx('https://content.dropboxapi.com/2/files/upload', {
       method:  'POST',
       headers: {
-        Authorization:     'Bearer ' + _token,
         'Content-Type':    'application/octet-stream',
         'Dropbox-API-Arg': JSON.stringify({
           path: FILE_PATH(), mode: 'overwrite', autorename: false, mute: true,
@@ -246,10 +352,9 @@ const DropboxService = (() => {
   async function downloadBackup() {
     if (!isConnected()) throw new Error('No conectado a Dropbox.');
 
-    const resp = await fetch('https://content.dropboxapi.com/2/files/download', {
+    const resp = await _dbx('https://content.dropboxapi.com/2/files/download', {
       method:  'POST',
       headers: {
-        Authorization:     'Bearer ' + _token,
         'Dropbox-API-Arg': JSON.stringify({ path: FILE_PATH() }),
       },
     });
@@ -284,6 +389,7 @@ const DropboxService = (() => {
 
   return {
     setup, unlock, restore, hasSavedSession, isConnected, forget,
+    oauthDisponible, esOAuth, iniciarOAuth, completarOAuth, setupOAuth, descartarPendiente,
     uploadBackup, downloadBackup, ultimaFechaBackup, ultimaRevBackup, revRemota, tokenAgeHours, couldBeExpired, esClaveActual,
   };
 })();
@@ -304,6 +410,8 @@ const AuthModule = (() => {
     'auth-step-unlock',
     'auth-step-firebase-setup',
     'auth-step-firebase-unlock',
+    'auth-step-nube-clave',
+    'auth-step-drive-unlock',
   ];
 
   // ── Helpers de UI ─────────────────────────────────────────────────────────────
@@ -429,6 +537,24 @@ const AuthModule = (() => {
         await launch('dropbox', { reanudando: true });
         return true;
       }
+
+      if (reg.modo === 'gdrive') {
+        if (!reg.passphrase || !DriveService.hasSavedSession()) return false;
+        DriveService.setPassphrase(reg.passphrase);
+        if (!DriveService.tokenValido()) {
+          // Sin permiso de Google (más de una hora, o pestaña nueva): a por uno
+          // sin preguntar. Si Google necesita preguntar, vuelve con un error y
+          // se enseña el botón «Continuar con Google» (ver _procesarRetornoOAuth).
+          if (sessionStorage.getItem(SS_REINTENTO_DRIVE)) return false;
+          sessionStorage.setItem(SS_REINTENTO_DRIVE, '1');
+          DriveService.iniciarOAuth('reanudar', { silencioso: true });
+          return true;   // la página se va a Google; no hay que enseñar nada
+        }
+        sessionStorage.removeItem(SS_REINTENTO_DRIVE);
+        await _sincronizarDesdeNube(DriveService, 'Google Drive');
+        await launch('gdrive', { reanudando: true });
+        return true;
+      }
     } catch (err) {
       // Sin red, los datos siguen estando en este dispositivo: se entra con
       // ellos y se sincroniza al volver la conexión. Lo que NO vale es dejar
@@ -444,6 +570,9 @@ const AuthModule = (() => {
     }
     return false;
   }
+
+  /** Para no entrar en bucle si Google tampoco da permiso a la vuelta. */
+  const SS_REINTENTO_DRIVE = 'financeapp_gdrive_reintento';
 
   function _esErrorDeRed(err) {
     return err?.code === 'sin-red' || err?.code === 'unavailable' || err?.code === 'auth/network-request-failed'
@@ -682,6 +811,7 @@ const AuthModule = (() => {
   function _servicioActivo() {
     if (FirebaseService.isConnected()) return { service: FirebaseService, nombre: 'Firebase' };
     if (DropboxService.isConnected())  return { service: DropboxService,  nombre: 'Dropbox' };
+    if (DriveService.isConnected())    return { service: DriveService,    nombre: 'Google Drive' };
     return null;
   }
 
@@ -699,6 +829,10 @@ const AuthModule = (() => {
       await service.uploadBackup();
       return 'subido';
     } catch (e) {
+      if (e?.code === 'gdrive-reconectar') {
+        _avisarReconectarDrive();
+        throw new Error('Google Drive necesita que vuelvas a conectar. Tus cambios siguen guardados en este dispositivo.');
+      }
       if (e?.code !== 'conflicto-nube') throw e;
     }
     // Un solo diálogo aunque el temporizador y el botón coincidan.
@@ -774,6 +908,7 @@ const AuthModule = (() => {
       await (olvidarCuenta ? FirebaseService.forget() : FirebaseService.logout());
     }
     if (olvidarCuenta && DropboxService.hasSavedSession()) DropboxService.forget();
+    if (olvidarCuenta && DriveService.hasSavedSession()) DriveService.forget();
     window.location.reload();
   }
 
@@ -830,6 +965,13 @@ const AuthModule = (() => {
     // muertos: justo cuando más falta hacían (docs/14, BUG-13).
     _cablearSelector();
 
+    // ¿Volvemos de iniciar sesión en Dropbox o Google? Va antes que nada.
+    const retorno = typeof OAuthNube !== 'undefined' ? OAuthNube.leerRetorno() : null;
+    if (retorno) {
+      OAuthNube.limpiarUrl();
+      if (await _procesarRetornoOAuth(retorno)) return;
+    }
+
     // Reanudar antes de enseñar nada. El overlay de acceso nace oculto, así que
     // mientras esto decide solo se ve la pantalla de carga.
     if (await _reanudar()) return;
@@ -851,6 +993,12 @@ const AuthModule = (() => {
     if (DropboxService.hasSavedSession()) {
       _showStep('auth-step-unlock');
       _wireUnlockStep();
+      return;
+    }
+
+    // ── ¿Hay cuenta de Google Drive recordada? ───────────────────────────────
+    if (DriveService.hasSavedSession()) {
+      _mostrarDriveUnlock();
       return;
     }
 
@@ -886,16 +1034,188 @@ const AuthModule = (() => {
     document.getElementById('btn-local')?.addEventListener('click', () => {
       launch('local');
     });
+
+    const btnDrive = document.getElementById('btn-gdrive');
+    if (btnDrive) {
+      btnDrive.classList.toggle('hidden', !DriveService.disponible());
+      btnDrive.addEventListener('click', () => {
+        try { DriveService.iniciarOAuth('conectar'); }
+        catch (e) { UI.toast(e.message, 'err'); }
+      });
+    }
+  }
+
+  // ── Vuelta de Dropbox o Google ────────────────────────────────────────────────
+  /**
+   * Procesa lo que trae la URL al volver de iniciar sesión.
+   * @returns true si ya ha enseñado algo (paso de la clave, error…) o la página
+   *          se ha ido otra vez; false para seguir con el arranque normal.
+   */
+  async function _procesarRetornoOAuth(r) {
+    const mostrar = (paso) => {
+      document.getElementById('auth-overlay')?.classList.remove('hidden');
+      _quitarCarga();
+      _showStep(paso);
+    };
+    if (!r.valido) {
+      mostrar('auth-step-select');
+      UI.toast(r.error, 'err');
+      return true;
+    }
+
+    if (r.proveedor === 'dropbox') {
+      try {
+        const email = await DropboxService.completarOAuth(r);
+        mostrar('auth-step-nube-clave');
+        _pasoClave({
+          nombre: 'Dropbox',
+          cuenta: email,
+          modoBio: null,
+          confirmar: async (pass) => {
+            await DropboxService.setupOAuth(pass);
+            await _offerMigration(DropboxService, 'Dropbox');
+            DropboxService.descartarPendiente();
+            await launch('dropbox', { passphrase: pass });
+          },
+          cancelar: () => { DropboxService.descartarPendiente(); _showStep('auth-step-select'); },
+        });
+      } catch (e) {
+        mostrar('auth-step-dropbox');
+        _wireDropboxStep();
+        _err('dbx-error', e.message);
+      }
+      return true;
+    }
+
+    if (r.proveedor === 'gdrive') {
+      try {
+        const email = await DriveService.completarOAuth(r);
+        sessionStorage.removeItem(SS_REINTENTO_DRIVE);
+        // Reanudar o reconectar con la sesión abierta: sigue el arranque normal,
+        // que ahora ya tiene permiso.
+        // Con la sesión abierta (y su clave guardada) no hay que preguntar nada.
+        if (r.motivo !== 'conectar' && _sesion().leer()?.modo === 'gdrive') return false;
+        mostrar('auth-step-nube-clave');
+        _pasoClave({
+          nombre: 'Google Drive',
+          cuenta: email,
+          modoBio: 'gdrive',
+          confirmar: async (pass) => {
+            DriveService.setPassphrase(pass);
+            // Descargar la copia es lo que valida la clave: si no descifra, lanza.
+            await _offerMigration(DriveService, 'Google Drive');
+            await launch('gdrive', { passphrase: pass });
+            window.FinanceApp?.biometria?.marcarDesbloqueo?.();
+          },
+          cancelar: () => _showStep('auth-step-select'),
+        });
+      } catch (e) {
+        if (DriveService.hasSavedSession()) {
+          _mostrarDriveUnlock(e.code === 'gdrive-interaccion' ? '' : e.message);
+        } else {
+          mostrar('auth-step-select');
+          UI.toast(e.message, 'err');
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // ── Paso común: la clave de cifrado tras conectar con un proveedor ───────────
+  let _pasoClaveActual = null;
+  function _pasoClave(opciones) {
+    _pasoClaveActual = opciones;
+    _err('nube-clave-error', '');
+    const yaHayCopia = opciones.nombre === 'Google Drive' ? DriveService.savedEmail() === opciones.cuenta : false;
+    document.getElementById('nube-clave-proveedor').textContent = opciones.nombre;
+    document.getElementById('nube-clave-cuenta').textContent = opciones.cuenta ? ` (${opciones.cuenta})` : '';
+    document.getElementById('nube-clave-ayuda').innerHTML =
+      `🔐 Cifra tus datos <strong>antes</strong> de subirlos: ${_esc(opciones.nombre)} solo guarda texto ilegible. ` +
+      `Si ya tienes una copia allí, escribe la misma clave que usaste. <strong>Si la pierdes, la copia no se puede recuperar.</strong>`;
+    const input = document.getElementById('nube-clave');
+    if (input) { input.value = ''; input.autocomplete = yaHayCopia ? 'current-password' : 'new-password'; }
+    if (opciones.modoBio) _ofrecerDesbloqueoConHuella(opciones.modoBio, input, 'btn-nube-clave');
+    else document.getElementById('bio-unlock-wrap')?.remove();
+    setTimeout(() => input?.focus(), 50);
+    if (!_unaVez('nube-clave')) return;
+
+    const confirmar = async () => {
+      _err('nube-clave-error', '');
+      const pass = document.getElementById('nube-clave')?.value;
+      if (!pass || pass.length < 4) { _err('nube-clave-error', 'La clave debe tener al menos 4 caracteres.'); return; }
+      _setBusy('btn-nube-clave', true, 'Continuar');
+      try { await _pasoClaveActual?.confirmar(pass); }
+      catch (e) { _err('nube-clave-error', e.message); }
+      finally { _setBusy('btn-nube-clave', false, 'Continuar'); }
+    };
+    document.getElementById('btn-nube-clave')?.addEventListener('click', confirmar);
+    document.getElementById('nube-clave')?.addEventListener('keydown', e => { if (e.key === 'Enter') confirmar(); });
+    document.getElementById('btn-nube-clave-cancelar')?.addEventListener('click', () => _pasoClaveActual?.cancelar());
+  }
+
+  // ── Google Drive: cuenta recordada, sin permiso ──────────────────────────────
+  function _mostrarDriveUnlock(error = '') {
+    document.getElementById('auth-overlay')?.classList.remove('hidden');
+    _quitarCarga();
+    _showStep('auth-step-drive-unlock');
+    const email = document.getElementById('gdrive-unlock-email');
+    if (email) email.textContent = DriveService.savedEmail() || 'tu cuenta de Google';
+    _err('gdrive-unlock-error', error);
+    if (!_unaVez('gdrive-unlock')) return;
+    document.getElementById('btn-gdrive-unlock')?.addEventListener('click', () => {
+      try { DriveService.iniciarOAuth('desbloquear'); }
+      catch (e) { _err('gdrive-unlock-error', e.message); }
+    });
+    document.getElementById('btn-gdrive-forget')?.addEventListener('click', () => {
+      DriveService.forget();
+      _sesion().cerrar();
+      _showStep('auth-step-select');
+    });
+  }
+
+  /** Aviso fijo cuando caduca el permiso de Drive con la app abierta. */
+  function _avisarReconectarDrive() {
+    const host = document.getElementById('toast-container');
+    if (!host || document.getElementById('aviso-reconectar-drive')) return;
+    const el = document.createElement('div');
+    el.id = 'aviso-reconectar-drive';
+    el.className = 'toast toast-warn';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'display:flex;align-items:center;gap:12px;pointer-events:auto';
+    const texto = document.createElement('span');
+    texto.style.flex = '1';
+    texto.textContent = 'Google Drive pide reconectar para seguir guardando. Tus cambios están a salvo en este dispositivo.';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn-primary btn-sm';
+    b.textContent = 'Reconectar';
+    // Primero sin preguntar nada; si Google necesita algo, a la vuelta sale el botón.
+    b.addEventListener('click', () => DriveService.iniciarOAuth('reconectar', { silencioso: true }));
+    el.append(texto, b);
+    host.appendChild(el);
   }
 
   // ── Paso: formulario de primera conexión Dropbox ─────────────────────────────
   function _wireDropboxStep() {
     _err('dbx-error', '');
-    setTimeout(() => document.getElementById('dbx-token')?.focus(), 50);
+    // Con App key configurada, lo normal es iniciar sesión en Dropbox; el token
+    // manual queda como opción avanzada.
+    const conOAuth = DropboxService.oauthDisponible();
+    document.getElementById('dbx-oauth-wrap')?.classList.toggle('hidden', !conOAuth);
+    const manual = document.getElementById('dbx-manual');
+    if (manual) manual.open = !conOAuth;
+    if (!conOAuth) setTimeout(() => document.getElementById('dbx-token')?.focus(), 50);
     if (!_unaVez('dropbox')) return;
 
     document.getElementById('btn-dropbox-back')?.addEventListener('click', () => {
       _showStep('auth-step-select');
+    });
+
+    document.getElementById('btn-dropbox-oauth')?.addEventListener('click', async () => {
+      _err('dbx-error', '');
+      try { await DropboxService.iniciarOAuth('conectar'); }
+      catch (e) { _err('dbx-error', e.message); }
     });
 
     const doConnect = async () => {
@@ -941,6 +1261,8 @@ const AuthModule = (() => {
       warningEl.classList.remove('hidden');
     }
 
+    const olvidar = document.getElementById('btn-dropbox-forget');
+    if (olvidar) olvidar.textContent = DropboxService.esOAuth() ? 'Cambiar de cuenta' : 'Introducir nuevo token';
     _ofrecerDesbloqueoConHuella('dropbox', document.getElementById('dbx-unlock-passphrase'), 'btn-dropbox-unlock');
     setTimeout(() => document.getElementById('dbx-unlock-passphrase')?.focus(), 50);
     if (!_unaVez('dropbox-unlock')) return;
@@ -1209,7 +1531,7 @@ const AuthModule = (() => {
   }
 
   // ── Launch: arrancar la app ────────────────────────────────────────────────────
-  // mode: 'local' | 'dropbox' | 'firebase'
+  // mode: 'local' | 'dropbox' | 'firebase' | 'gdrive'
   // `passphrase` solo llega desde los flujos interactivos: al reanudar ya está
   // guardada y no hay que reescribirla.
   let _lanzada = false;
@@ -1400,6 +1722,9 @@ const AuthModule = (() => {
     if (target === 'firebase') {
       _showStep('auth-step-firebase-setup');
       _wireFirebaseSetupStep();
+    } else if (target === 'gdrive') {
+      try { DriveService.iniciarOAuth('conectar'); }
+      catch (e) { UI.toast(e.message, 'err'); _showStep('auth-step-select'); }
     } else {
       _showStep('auth-step-dropbox');
       _wireDropboxStep();

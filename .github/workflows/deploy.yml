@@ -44,19 +44,8 @@ jobs:
       - name: Build core bundle (Vite)
         run: npm run build
 
-      # ── 5. Inject Google Drive credentials into V1 ────────────────────────────
-      - name: Inject Google Drive credentials
-        env:
-          GDRIVE_CLIENT_ID:     ${{ secrets.GDRIVE_CLIENT_ID }}
-          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
-        run: |
-          if [ -n "$GDRIVE_CLIENT_ID" ] && [ -n "$GDRIVE_CLIENT_SECRET" ]; then
-            echo "✅ Inyectando credenciales de Google Drive..."
-            sed -i "s|%%GDRIVE_CLIENT_ID%%|${GDRIVE_CLIENT_ID}|g"         auth/auth.js
-            sed -i "s|%%GDRIVE_CLIENT_SECRET%%|${GDRIVE_CLIENT_SECRET}|g" auth/auth.js
-          else
-            echo "⚠️  GDRIVE secrets no definidos. Desplegando sin Google Drive."
-          fi
+      # ── 5. (Google Drive ya no necesita credenciales en el despliegue: su
+      #       Client ID es público y va en auth/nube-config.js) ────────────────
 
       # ── 6. Generate Firebase config from secrets ──────────────────────────────
       # El archivo generado (firebase/firebase-config.js) está en .gitignore y

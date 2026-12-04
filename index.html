@@ -224,6 +224,10 @@
           <svg viewBox="0 0 24 24" style="width:17px;height:17px;vertical-align:middle;margin-right:8px;flex-shrink:0"><path fill="currentColor" d="M6 2L0 6l6 4-6 4 6 4 6-4-6-4 6-4L6 2zm12 0l-6 4 6 4-6 4 6 4 6-4-6-4 6-4-6-4zm-6 10.5L6 16l6 4 6-4-6-3.5z"/></svg>
           Dropbox — copia cifrada en tu cuenta
         </button>
+        <button id="btn-gdrive" class="btn-google full-width hidden" style="margin-top:8px;margin-bottom:4px">
+          <svg viewBox="0 0 24 24" style="width:18px;height:18px;margin-right:10px;flex-shrink:0" aria-hidden="true"><path fill="#0066DA" d="M1.8 19.2 2.9 21c.2.4.6.7 1 .9l3.9-6.7H0c0 .4.1.9.3 1.3z"/><path fill="#00AC47" d="M12 8.2 8.1 1.5c-.4.2-.7.5-1 .9L.3 14c-.2.4-.3.8-.3 1.2h7.8z"/><path fill="#EA4335" d="M20.1 21.9c.4-.2.7-.5 1-.9l.4-.7 2.1-3.7c.2-.4.3-.8.3-1.2h-7.8l1.7 3.3z"/><path fill="#00832D" d="M12 8.2 15.9 1.5c-.4-.2-.8-.3-1.3-.3H9.4c-.5 0-.9.1-1.3.3z"/><path fill="#2684FC" d="M16.2 15.2H7.8l-3.9 6.7c.4.2.8.3 1.3.3h13.6c.5 0 .9-.1 1.3-.3z"/><path fill="#FFBA00" d="M20 8.6l-3.6-6.2c-.3-.4-.6-.7-1-.9L12 8.2l4.2 7h7.8c0-.4-.1-.9-.3-1.3z"/></svg>
+          Google Drive — copia cifrada en tu Drive
+        </button>
       </div>
 
       <!-- Paso 2a: formulario Firebase (primera vez / configuración) -->
@@ -310,6 +314,16 @@
       <div id="auth-step-dropbox" class="hidden">
         <button id="btn-dropbox-back" class="auth-back-btn" style="margin-bottom:16px">← Volver</button>
         <div class="auth-section-title">Conectar con Dropbox</div>
+        <div id="dbx-oauth-wrap" class="hidden" style="margin-bottom:14px">
+          <button id="btn-dropbox-oauth" class="btn-dropbox full-width">Iniciar sesión en Dropbox</button>
+          <div class="auth-hint" style="margin-top:8px">
+            Te llevamos a Dropbox para que des permiso; al volver eliges tu clave de cifrado.
+            La app solo puede usar su propia carpeta dentro de <code>Apps</code>, no el resto de tu Dropbox.
+          </div>
+        </div>
+        <details id="dbx-manual" class="form-advanced">
+        <summary class="form-advanced-summary">Usar un token manual (avanzado)</summary>
+        <div class="form-advanced-body">
         <div class="form-group" style="margin-bottom:10px">
           <label class="form-label">Token de acceso de Dropbox</label>
           <input type="password" id="dbx-token" class="auth-input" placeholder="sl.u.AbCdEfGhIjKlMnOp…" autocomplete="off"/>
@@ -329,6 +343,8 @@
           </div>
         </div>
         <button id="btn-dropbox-connect" class="btn-dropbox full-width" style="margin-top:4px">Conectar y continuar</button>
+        </div>
+        </details>
         <div id="dbx-error" class="auth-error hidden" style="margin-top:8px"></div>
       </div>
 
@@ -343,6 +359,37 @@
         <div id="dbx-expiry-warning" class="hidden" style="margin-top:10px;background:var(--yellow-dim);border:1px solid rgba(255,209,102,0.3);border-radius:var(--radius);padding:10px 12px;font-size:12px;color:var(--yellow);line-height:1.6"></div>
         <button id="btn-dropbox-forget" class="btn-secondary full-width" style="margin-top:8px;font-size:12px">Introducir nuevo token</button>
         <div id="dbx-unlock-error" class="auth-error hidden" style="margin-top:8px"></div>
+      </div>
+
+      <!-- Paso común: clave de cifrado tras iniciar sesión en Dropbox o Google Drive -->
+      <div id="auth-step-nube-clave" class="hidden">
+        <div class="auth-section-title">Tu clave de cifrado</div>
+        <div style="font-size:13px;color:var(--text2);margin-bottom:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="color:var(--green)">✓</span>
+          <span>Conectado a <strong id="nube-clave-proveedor" style="color:var(--text)"></strong><span id="nube-clave-cuenta"></span></span>
+        </div>
+        <div class="form-group" style="margin-bottom:8px">
+          <label class="form-label" for="nube-clave">Clave de cifrado de datos</label>
+          <input type="password" id="nube-clave" class="auth-input" placeholder="Mínimo 4 caracteres" autocomplete="new-password"/>
+          <div class="auth-hint" id="nube-clave-ayuda" style="margin-top:6px"></div>
+        </div>
+        <button id="btn-nube-clave" class="btn-primary full-width">Continuar</button>
+        <button id="btn-nube-clave-cancelar" class="btn-secondary full-width" style="margin-top:8px;font-size:12px">Cancelar</button>
+        <div id="nube-clave-error" class="auth-error hidden" style="margin-top:8px"></div>
+      </div>
+
+      <!-- Google Drive: cuenta recordada, hace falta volver a dar permiso -->
+      <div id="auth-step-drive-unlock" class="hidden">
+        <div class="auth-section-title">Google Drive — bienvenido de nuevo</div>
+        <div style="font-size:13px;color:var(--text2);margin-bottom:16px">
+          Cuenta: <strong id="gdrive-unlock-email" style="color:var(--text)"></strong>
+        </div>
+        <button id="btn-gdrive-unlock" class="btn-google full-width" style="margin-bottom:10px">
+          <svg viewBox="0 0 24 24" style="width:18px;height:18px;margin-right:10px;flex-shrink:0" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+          Continuar con Google
+        </button>
+        <button id="btn-gdrive-forget" class="btn-secondary full-width" style="font-size:12px">Usar otra cuenta u otro método</button>
+        <div id="gdrive-unlock-error" class="auth-error hidden" style="margin-top:8px"></div>
       </div>
 
     </div><!-- /.auth-card -->
@@ -606,6 +653,9 @@
 <!-- ── I/O and auth (depend on everything) ── -->
 <script src="firebase/firebase-service.js"></script>
 <script src="data-io/data-io.js"></script>
+<script src="auth/nube-config.js"></script>
+<script src="auth/oauth-nube.js"></script>
+<script src="auth/drive-service.js"></script>
 <script src="auth/auth.js"></script>
 
 <!-- ── Bootstrap ── -->
